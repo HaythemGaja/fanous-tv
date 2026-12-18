@@ -1,0 +1,9 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:drawable="@drawable/vod_focus"/>
+    <item android:state_pressed="true"><shape>
+        <solid android:color="#FF473821"/><corners android:radius="26dp"/>
+    </shape></item>
+    <item><shape><solid android:color="#D9262530"/><corners android:radius="26dp"/>
+        <stroke android:width="1dp" android:color="#887E7B88"/>
+    </shape></item>
+</selector>

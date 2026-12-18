@@ -1,0 +1,5 @@
+# Fanous TV
+
+An IPTV edition of [TV Town Launcher](https://github.com/NareshJagriya/tv-town-launcher) for Android TV 9 or later, distributed under GPL-3.0. The original cinematic launcher, Discover, local watchlist and Continue Watching use the selected IPTV source.
+
+Open **Customize Fanous TV → Library → IPTV source**. Select **Xtream account** for provider movies, series, live TV and its guide. Select **M3U playlist and XMLTV guide** to import a playlist and optional programme listings. In **Library → TMDB connection**, add an optional TMDB read token or v3 key for Airing Today, daily trending charts, recommendations and filmographies. For You also uses local history and JustWatch without a token. Select **Discover → Highlights** to see chart availability and poster ratings. Search by the first letters of title words. Press OK on a search result to play, or hold OK for details. On other shelves, hold OK to play. See [IPTV.md](IPTV.md) for setup and [INSTALL.md](INSTALL.md) for building or updating.

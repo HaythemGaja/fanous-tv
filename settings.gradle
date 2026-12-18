@@ -1,0 +1,27 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    name = 'ExpoGoogleFontAssets'
+                    url = uri('https://registry.npmjs.org/')
+                    patternLayout { artifact('@expo-google-fonts/[module]/-/[module]-[revision].[ext]') }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeGroup 'expo.google.fonts' }
+        }
+    }
+}
+rootProject.name = 'FanousTV'
+include ':app'
