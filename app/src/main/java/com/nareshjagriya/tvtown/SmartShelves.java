@@ -63,29 +63,38 @@ final class SmartShelves {
      */
     static final class Cached {
         private java.util.EnumMap<Shelf,List<Catalog.Title>> map;
+        private final Object scan = new Object();
+        private volatile long invalidations;
         private long generation = -1, restrictions = -1, history = -1, dismissed = -1;
 
-        synchronized java.util.EnumMap<Shelf,List<Catalog.Title>> get(long generation, long restrictions,
+        java.util.EnumMap<Shelf,List<Catalog.Title>> get(long generation, long restrictions,
                 java.util.function.Supplier<java.util.EnumMap<Shelf,List<Catalog.Title>>> make) {
             return get(generation, restrictions, 0, 0, make);
         }
 
-        synchronized java.util.EnumMap<Shelf,List<Catalog.Title>> get(long generation, long restrictions,
+        java.util.EnumMap<Shelf,List<Catalog.Title>> get(long generation, long restrictions,
                 long history, long dismissed,
                 java.util.function.Supplier<java.util.EnumMap<Shelf,List<Catalog.Title>>> make) {
-            if (map == null || this.generation != generation || this.restrictions != restrictions
-                    || this.history != history || this.dismissed != dismissed) {
-                map = make.get();
-                this.generation = generation;
-                this.restrictions = restrictions;
-                this.history = history;
-                this.dismissed = dismissed;
+            // Serialize scans, but never make a UI cache peek wait for the catalog.
+            synchronized (scan) {
+                long stamp = invalidations;
+                java.util.EnumMap<Shelf,List<Catalog.Title>> hit = peek(generation, restrictions, history, dismissed);
+                if (hit != null) return hit;
+                java.util.EnumMap<Shelf,List<Catalog.Title>> made = make.get();
+                synchronized (this) {
+                    if (stamp != invalidations) return made;
+                    map = made;
+                    this.generation = generation;
+                    this.restrictions = restrictions;
+                    this.history = history;
+                    this.dismissed = dismissed;
+                }
+                return made;
             }
-            return map;
         }
 
         /** Drops the scanned shelves (#192): a dismissal change re-reads the store on the next ask. */
-        synchronized void invalidate() { map = null; generation = -1; history = -1; dismissed = -1; }
+        synchronized void invalidate() { invalidations++; map = null; generation = -1; history = -1; dismissed = -1; }
 
         /** The scanned shelves for this generation/revision, or null when not scanned yet (#53 fast path). */
         synchronized java.util.EnumMap<Shelf,List<Catalog.Title>> peek(long generation, long restrictions) {

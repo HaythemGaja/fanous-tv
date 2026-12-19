@@ -177,6 +177,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
     private long smartVersion = -1, smartRestrictions = -1, smartHistory = -1, smartDismissed = -1;
     private IptvAccount smartAccount;
     private long loadedHistory = -1, loadedDismissed = -1;
+    private boolean syncingSuggestions;
     private boolean freshLoading, freshFailed;
     private long freshLoadedAt, catalogVersion = -1;
     private volatile String sourceAsked = "";   // what the top picture was loading for
@@ -582,7 +583,9 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
                         || version != Iptv.changes.get() || history != IptvProgress.historyVersion.get()
                         || hidden != NotInterested.revision()) { refreshSmart(); return; }
                 if (got != null) {
-                    smart.clear(); smart.putAll(got);
+                    smart.clear();
+                    // Local removals must not mutate Discover's cached lists.
+                    got.forEach((key, list) -> smart.put(key, new ArrayList<>(list)));
                     smartAccount = requested; smartVersion = version; smartRestrictions = revision;
                     smartHistory = history; smartDismissed = hidden;
                     SmartShelves.Shelf current = smartShelf();
@@ -1401,12 +1404,16 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
 
     private void dismissSuggestion(Catalog.Title t, boolean watched) {
         Context c = getContext();
-        boolean ok;
-        if (!watched) ok = NotInterested.hide(c, t);
-        else if (t.iptvScope != null && t.id > 0) ok = IptvProgress.markWatched(c, t);   // the shared watched state
-        else ok = NotInterested.dismissWatched(c, t);   // metadata-only card: no history identity to write
+        NotInterested.save((android.app.Activity)c, source -> {
+            if (!watched) return NotInterested.hide(c, source, t);
+            if (t.iptvScope != null && !source.scope.equals(t.iptvScope)) return false;
+            if (t.iptvScope != null && t.id > 0) return IptvProgress.markWatched(c, t);
+            return NotInterested.dismissWatched(c, source, t);
+        }, ok -> suggestionSaved(c, t, watched, ok));
+    }
+
+    private void suggestionSaved(Context c, Catalog.Title t, boolean watched, boolean ok) {
         if (ok) {
-            try { Iptv.get(c).invalidateSmartCache(); } catch (Exception ignored) { }   // Discover's smart shelves re-read too
             removeSuggestionLocally(t);
             refreshSmart();
             android.widget.Toast.makeText(c,
@@ -1424,6 +1431,15 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         fresh.removeIf(x -> NotInterested.sameTitle(x, t));
         for (List<Catalog.Title> list : smart.values()) list.removeIf(x -> NotInterested.sameTitle(x, t));
         if (spotlightFeed != null) spotlightFeed.cards.removeIf(x -> NotInterested.sameTitle(x, t));
+        clampSuggestions();
+    }
+
+    private void clampSuggestions() {
+        freshPos = clampSmartPage(freshPos, fresh.size());
+        if (freshSel >= 0) freshSel = clampSmartPage(freshSel, fresh.size());
+        posSel = clampSmartPage(posSel, feed().size());
+        featSel = posSel;
+        shiftFrom = shiftTo = freshShift(freshPos);
         SmartShelves.Shelf current = smartShelf();
         if (current == null) {
             if (row == Row.SMART) changeRow(Row.APPS);
@@ -1437,30 +1453,34 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
     private void syncSuggestionStamps() {
         long history = IptvProgress.historyVersion.get(), hidden = NotInterested.revision();
         if (history == loadedHistory && hidden == loadedDismissed) return;
-        loadedHistory = history; loadedDismissed = hidden;
-        filterSuggestionLists();
+        Context c = getContext();
+        IptvAccount account = IptvAccount.get(c);
+        if (account == null || syncingSuggestions) return;
+        syncingSuggestions = true;
+        long access = Access.version(c);
+        work.execute(() -> {
+            java.util.Set<String> watched = Services.watchedKeys(c, account.scope);
+            java.util.Set<String> keys = NotInterested.keys(c), tmdb = NotInterested.tmdbKeys(c);
+            post(() -> {
+                syncingSuggestions = false;
+                if (account != IptvAccount.get(c) || access != Access.version(c)
+                        || history != IptvProgress.historyVersion.get() || hidden != NotInterested.revision()) return;
+                loadedHistory = history; loadedDismissed = hidden;
+                filterSuggestionLists(watched, keys, tmdb);
+                invalidate();
+            });
+        });
     }
 
-    private void filterSuggestionLists() {
-        List<Catalog.Title> f = withoutDismissed(fresh);
-        if (f != null && f != fresh) { fresh.clear(); fresh.addAll(f); }
-        if (spotlightFeed != null) {
-            List<Catalog.Title> keep = withoutDismissed(spotlightFeed.cards);
-            if (keep != null && keep != spotlightFeed.cards) {
-                spotlightFeed.cards.clear(); spotlightFeed.cards.addAll(keep);
-            }
-        }
-        for (List<Catalog.Title> list : smart.values()) {
-            List<Catalog.Title> keep = withoutDismissed(list);
-            if (keep != null && keep != list) { list.clear(); list.addAll(keep); }
-        }
-        SmartShelves.Shelf current = smartShelf();
-        if (current == null) { if (row == Row.SMART) changeRow(Row.APPS); }
-        else {
-            List<Catalog.Title> items = smart.get(current);
-            smartAt = Math.max(0, Math.min(smartAt, items.size() - 1));
-        }
-        freshPos = Math.max(0, Math.min(freshPos, fresh.size() - 1));
+    private void filterSuggestionLists(java.util.Set<String> watched, java.util.Set<String> keys,
+                                       java.util.Set<String> tmdb) {
+        java.util.function.Predicate<Catalog.Title> remove = t -> t == null
+                || NotInterested.matchesHidden(t, keys, tmdb)
+                || t.id > 0 && watched.contains(t.type + "/" + t.id);
+        fresh.removeIf(remove);
+        if (spotlightFeed != null) spotlightFeed.cards.removeIf(remove);
+        for (List<Catalog.Title> list : smart.values()) list.removeIf(remove);
+        clampSuggestions();
     }
 
     /** Settings ▸ Library ▸ Not interested (#192): every dismissed title, brought back one by one. */
@@ -1468,7 +1488,24 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         Context c = getContext();
         if (!(c instanceof android.app.Activity)) return;
         android.app.Activity a = (android.app.Activity) c;
-        List<NotInterested.Entry> entries = NotInterested.all(c);
+        if (GuestMode.enabled(c)) {
+            android.widget.Toast.makeText(c, L10n.t("Read-only in Guest mode."), android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        GlassSheet openedFrom = sheet;
+        IptvAccount account = IptvAccount.get(c);
+        work.execute(() -> {
+            List<NotInterested.Entry> entries = NotInterested.all(c);
+            post(() -> {
+                if (sheet == openedFrom && !a.isDestroyed() && !a.isFinishing()
+                        && account == IptvAccount.get(c) && !GuestMode.enabled(c))
+                    showDismissals(a, account, entries);
+            });
+        });
+    }
+
+    private void showDismissals(android.app.Activity a, IptvAccount account, List<NotInterested.Entry> entries) {
+        Context c = a;
         if (entries.isEmpty()) {
             Access.dialog(a).setTitle(NotInterested.label(c, "Not interested"))
                     .setMessage(NotInterested.label(c,
@@ -1486,20 +1523,22 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
                     NotInterested.Entry e = entries.get(i);
                     Access.dialog(a).setTitle(e.title)
                             .setItems(new String[]{NotInterested.label(c, "Show in suggestions")}, (d2, j) -> {
-                                if (NotInterested.unhide(c, e.key)) {
-                                    android.widget.Toast.makeText(c,
-                                            NotInterested.label(c, "Shown in suggestions again"),
-                                            android.widget.Toast.LENGTH_SHORT).show();
-                                    smartVersion = -1;   // the smart shelves re-read the store on their next load
-                                    try { Iptv.get(c).invalidateSmartCache(); } catch (Exception ignored) { }
-                                    refreshSmart();
-                                    ensureSpotlight();
-                                    refresh(true);
-                                } else {
-                                    android.widget.Toast.makeText(c, NotInterested.label(c, "Could not save that"),
-                                            android.widget.Toast.LENGTH_SHORT).show();
-                                }
-                                invalidate();
+                                if (IptvAccount.get(c) != account) return;
+                                NotInterested.save(a, source -> NotInterested.unhide(c, source, e.key), ok -> {
+                                    if (ok) {
+                                        android.widget.Toast.makeText(c,
+                                                NotInterested.label(c, "Shown in suggestions again"),
+                                                android.widget.Toast.LENGTH_SHORT).show();
+                                        smartVersion = -1;   // the smart shelves re-read the store on their next load
+                                        refreshSmart();
+                                        ensureSpotlight();
+                                        refresh(true);
+                                    } else {
+                                        android.widget.Toast.makeText(c, NotInterested.label(c, "Could not save that"),
+                                                android.widget.Toast.LENGTH_SHORT).show();
+                                    }
+                                    invalidate();
+                                });
                             })
                             .setNegativeButton(NotInterested.label(c, "Back"), null).show();
                 })
@@ -4984,7 +5023,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
             if (i == freshPos && focused) continue;   // drawn last, on top
             drawFreshCard(c, fresh.get(i), x0 + i * step, cardTop, w, h, false, focused ? 0.72f : 0.92f);
         }
-        if (focused) drawFreshCard(c, fresh.get(freshPos), x0 + freshPos * step, cardTop, w, h, true, 1);
+        if (focused) drawFreshCard(c, fresh.get(clampSmartPage(freshPos, n)), x0 + freshPos * step, cardTop, w, h, true, 1);
         c.restore();
         // Cards running off either end fade into the panel.
         float fw = 140 * k;
@@ -5314,8 +5353,8 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         if (Access.hasPin(c)) {
             s.add(GlassSheet.ACTION,L10n.t("Change lock pattern"),kit.glyph(WheelArt.Glyph.KEY,38),SettingsCatalog.CHANGE_PATTERN);
             s.add(GlassSheet.ACTION,L10n.t("Remove lock pattern"),kit.glyph(WheelArt.Glyph.KEY,38),SettingsCatalog.REMOVE_PATTERN);
-        } else if (Access.migrationPending(c)) {
-            s.add(GlassSheet.ACTION,L10n.t("Create a new lock pattern"),kit.glyph(WheelArt.Glyph.KEY,38),SettingsCatalog.CHANGE_PATTERN);
+        } else {
+            s.add(GlassSheet.ACTION,L10n.t(Access.migrationPending(c) ? "Create a new lock pattern" : "Create lock pattern"),kit.glyph(WheelArt.Glyph.KEY,38),SettingsCatalog.CHANGE_PATTERN);
         }
         s.add(GlassSheet.ACTION,L10n.t("Guest mode"),kit.glyph(WheelArt.Glyph.KEY,38),SettingsCatalog.KIDS);
         s.add(GlassSheet.ACTION,L10n.t("Reminders"),kit.glyph(WheelArt.Glyph.NOTE,38),SettingsCatalog.REMINDERS);
@@ -5661,7 +5700,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
                     });
                     // #68: toggles already save as ticked, so say so and give the dialog a
                     // visible Done to finish on, instead of only Back over saved changes.
-                    b.setMessage(DialogConfirm.KIDS_APPROVE_MESSAGE);
+                    b.setCustomTitle(Access.listTitle(a, "Approve · " + kindName, DialogConfirm.KIDS_APPROVE_MESSAGE));
                     b.setPositiveButton(DialogConfirm.DONE, null);
                 } else {
                     String[] names = new String[rows.size()];
@@ -5672,7 +5711,6 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
                     // #99: read-only state in the title, one short line — rows stay visible.
                     b.setTitle("Approve · " + kindName + " · read-only");
                     b.setItems(names, (dialog, which) -> kidsCategoryKind(a, kind, kindName, kidsLocked));
-                    b.setMessage("Read-only in Guest mode.");
                 }
                 // #131: Back steps back to the kind list (the step above), as in
                 // Customize.choose — it used to dismiss the whole flow to Home.
@@ -5696,8 +5734,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         }
         String[] names = new String[entries.size()];
         for (int j = 0; j < entries.size(); j++) names[j] = entries.get(j).title;
-        Access.dialog(a).setTitle("Guest watch list")
-                .setMessage(DialogConfirm.kidsWatchMessage(kids))
+        Access.dialog(a).setCustomTitle(Access.listTitle(a, "Guest watch list", DialogConfirm.kidsWatchMessage(kids)))
                 .setItems(names, (d, i) -> {
                     // #68: in Kids mode the list is read-only — a pick reopens it (the
                     // message says why) instead of silently closing on an OK that does nothing.
@@ -6329,7 +6366,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
             case SettingsCatalog.REFRESH_LIBRARY:   // #71/#66: last stored outcome, or nothing; #98 while running
                 return refreshFeedback.running() ? RefreshCore.REFRESHING_LABEL : ManualRefresh.lastValue(c);
             case SettingsCatalog.NOT_INTERESTED: {   // #192: how many titles are dismissed right now
-                int n = NotInterested.all(c).size();
+                int n = NotInterested.keys(c).size();
                 return n > 0 ? String.valueOf(n) : null;
             }
             case SettingsCatalog.ACCESS:   // pattern state plus active-lock count; never the pattern
@@ -6489,7 +6526,14 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
             gate("account", () -> IptvSettings.discovery((android.app.Activity)getContext()));
             return;
         }
-        if (tag.equals(SettingsCatalog.ACCESS)) { Customize.open((android.app.Activity)getContext(), () -> invalidate()); return; }
+        if (tag.equals(SettingsCatalog.ACCESS)) {
+            boolean hadPattern = Access.hasPin(getContext());
+            Customize.open((android.app.Activity)getContext(), () -> {
+                if (hadPattern != Access.hasPin(getContext())) settingsPage();
+                else invalidate();
+            });
+            return;
+        }
         if (tag.equals(SettingsCatalog.CHANGE_PATTERN)) {   // #130: verify, then choose + confirm a new pattern
             boolean wasSet = Access.hasPin(getContext());
             Access.changePattern((android.app.Activity)getContext(),

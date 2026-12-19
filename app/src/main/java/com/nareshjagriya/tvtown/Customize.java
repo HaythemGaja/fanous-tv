@@ -67,8 +67,7 @@ final class Customize {
         String migrationNote = Access.migrationPending(a)
                 ? "Old PIN unusable — create a new pattern to reopen controls."
                 : "Protects this app only, not the TV home screen.";
-        Access.dialog(a).setTitle("Parental controls")
-                .setMessage(migrationNote)
+        Access.dialog(a).setCustomTitle(Access.listTitle(a, "Parental controls", migrationNote))
                 .setItems(options.toArray(new String[0]),(d,i) -> {
                     if (i >= 0 && i < actions.size()) actions.get(i).run();
                     else a.recreate();

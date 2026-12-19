@@ -1466,8 +1466,7 @@ public class DiscoverActivity extends GuardActivity {
                     BrowsePlayer.active());
             final int refreshAt = 1;   // #131: Refresh leads (see optionsLabels), never closes the list
             IptvAccount.SourceInfo activeSource = IptvAccount.activeSource(act);
-            Access.dialog(act).setTitle("Discover options")
-                .setMessage(activeSource == null ? "" : "Source: " + activeSource.name)
+            Access.dialog(act).setCustomTitle(Access.listTitle(act, "Discover options", activeSource == null ? "" : "Source: " + activeSource.name))
                 .setItems(names.toArray(new String[0]),(dialog,i)->{
                 if(account!=IptvAccount.get(act))return;
                 if(i==refreshAt){refreshData();return;}
@@ -1645,37 +1644,24 @@ public class DiscoverActivity extends GuardActivity {
                 names[actions.size() + 1] = NotInterested.label(act, "Watched");
             }
             Access.dialog(act).setTitle(card.title).setItems(names, (dialog, i) -> {
-                if (suggest && i == actions.size()) {
-                    boolean ok = NotInterested.hide(act, card);
-                    if (ok) {
-                        try { Iptv.get(act).invalidateSmartCache(); } catch (Exception ignored) { }   // #192
-                        if (act instanceof DiscoverActivity) {
+                if (suggest && (i == actions.size() || i == actions.size() + 1)) {
+                    boolean watched = i == actions.size() + 1;
+                    NotInterested.save(act, source -> {
+                        if (!watched) return NotInterested.hide(act, source, card);
+                        if (card.iptvScope != null && !source.scope.equals(card.iptvScope)) return false;
+                        return card.iptvScope != null && card.id > 0
+                                ? IptvProgress.markWatched(act, card) : NotInterested.dismissWatched(act, source, card);
+                    }, ok -> {
+                        if (ok && act instanceof DiscoverActivity) {
                             DiscoverActivity host = (DiscoverActivity) act;
                             host.dismissedVersion = NotInterested.revision();
                             host.historyVersion = IptvProgress.historyVersion.get();
                         }
-                    }
-                    android.widget.Toast.makeText(act, NotInterested.label(act,
-                            ok ? "Hidden from suggestions" : "Could not save that"),
-                            android.widget.Toast.LENGTH_SHORT).show();
-                    if (ok) rebuildSection();
-                    return;
-                }
-                if (suggest && i == actions.size() + 1) {
-                    boolean ok = card.iptvScope != null && card.id > 0
-                            ? IptvProgress.markWatched(act, card) : NotInterested.dismissWatched(act, card);
-                    if (ok) {
-                        try { Iptv.get(act).invalidateSmartCache(); } catch (Exception ignored) { }   // #192
-                        if (act instanceof DiscoverActivity) {
-                            DiscoverActivity host = (DiscoverActivity) act;
-                            host.dismissedVersion = NotInterested.revision();
-                            host.historyVersion = IptvProgress.historyVersion.get();
-                        }
-                    }
-                    android.widget.Toast.makeText(act, NotInterested.label(act,
-                            ok ? "Marked watched" : "Could not save that"),
-                            android.widget.Toast.LENGTH_SHORT).show();
-                    if (ok) rebuildSection();
+                        android.widget.Toast.makeText(act, NotInterested.label(act,
+                                ok ? (watched ? "Marked watched" : "Hidden from suggestions") : "Could not save that"),
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        if (ok) rebuildSection();
+                    });
                     return;
                 }
                 Favorites.Action what = actions.get(i);

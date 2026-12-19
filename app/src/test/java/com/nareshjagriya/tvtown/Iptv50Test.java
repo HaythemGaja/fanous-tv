@@ -257,8 +257,8 @@ public class Iptv50Test {
         assertTrue(home.contains("toggleHint(a, DialogConfirm.pauseHint()"));
         assertFalse(home.contains("pauseMessage("));
         assertTrue(home.contains("setTitle(DialogConfirm.kidsModeTitle(guest))"));
-        assertTrue(home.contains("setMessage(\"Read-only in Guest mode.\")"));
-        assertTrue(home.contains("setMessage(DialogConfirm.kidsWatchMessage(kids))"));
+        assertFalse(home.contains("setMessage(\"Read-only in Guest mode.\")"));
+        assertTrue(home.contains("setCustomTitle(Access.listTitle(a, \"Guest watch list\", DialogConfirm.kidsWatchMessage(kids)))"));
         // The long messages that could push rows off the Mi Box dialog are gone.
         assertFalse(home.contains("Approvals can only change in normal mode. Leave Kids mode to change them."));
         assertFalse(home.contains("These titles lead the kid home. In Kids mode this list cannot be changed"));

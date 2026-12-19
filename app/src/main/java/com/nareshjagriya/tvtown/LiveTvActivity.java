@@ -1820,8 +1820,7 @@ public class LiveTvActivity extends GuardActivity {
             names.add("Search channels");   // #193: the dialog the top-bar icon opens, from MENU too
             acts.add(3);
             IptvAccount.SourceInfo activeSource = IptvAccount.activeSource(act);
-            Access.dialog(act).setTitle("Live TV")
-                .setMessage(activeSource == null ? "" : "Source: " + activeSource.name)
+            Access.dialog(act).setCustomTitle(Access.listTitle(act, "Live TV", activeSource == null ? "" : "Source: " + activeSource.name))
                 .setItems(names.toArray(new String[0]), (dialog, i) -> {
                 if (acts.get(i) >= 10 && chanCard != null) channelAction(acts.get(i) - 10, chanCard, chanPinned, chanAccount);
                 else if (acts.get(i) == 0) refreshData();

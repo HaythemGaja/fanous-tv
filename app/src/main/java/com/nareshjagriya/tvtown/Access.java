@@ -56,6 +56,19 @@ final class Access {
     }
     static boolean hidden(Context c,String id) { return prefs(c).getBoolean("hide/"+id,false); }
     private static final Map<Activity,List<android.app.Dialog>> dialogs = new WeakHashMap<>();
+    // AlertDialog gives a message precedence over the list. Keep instructions in the title panel.
+    static TextView listTitle(Activity a, String title, String note) {
+        TextView view = new TextView(a);
+        int pad = Math.round(20 * a.getResources().getDisplayMetrics().density);
+        view.setPadding(pad, pad, pad, pad / 2);
+        view.setTextColor(NoirKit.IVORY);
+        view.setTextSize(18);
+        view.setMaxLines(3);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        view.setText(note == null || note.isEmpty() ? title : title + "\n" + note);
+        return view;
+    }
+
     static AlertDialog.Builder dialog(Activity a) {
         return new AlertDialog.Builder(a) {
             @Override public AlertDialog create() {

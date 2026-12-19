@@ -45,7 +45,7 @@ public class DialogConfirmTest {
         assertTrue(DialogConfirm.confirmable(spec));
         String home = source("HomeView.java");
         assertTrue(home.contains("b.setPositiveButton(DialogConfirm.DONE, null)"));
-        assertTrue(home.contains("b.setMessage(DialogConfirm.KIDS_APPROVE_MESSAGE)"));
+        assertTrue(home.contains("b.setCustomTitle(Access.listTitle(a, \"Approve · \" + kindName, DialogConfirm.KIDS_APPROVE_MESSAGE))"));
         // The per-tick save itself is unchanged.
         assertTrue(home.contains("GuestMode.category(a, account.scope, kind, rows.get(which)[0], isChecked)"));
     }
@@ -62,7 +62,7 @@ public class DialogConfirmTest {
         assertFalse(home.contains("b.setItems(names, null)"));
         // #99: read-only state rides in the title with one short line, rows visible.
         assertTrue(home.contains("b.setTitle(\"Approve · \" + kindName + \" · read-only\")"));
-        assertTrue(home.contains("b.setMessage(\"Read-only in Guest mode.\")"));
+        assertFalse(home.contains("b.setMessage(\"Read-only in Guest mode.\")"));
     }
 
     // ---- fixed: HomeView.kidsWatchListDialog in Kids mode ----------------------------------

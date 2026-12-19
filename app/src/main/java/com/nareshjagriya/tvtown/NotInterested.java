@@ -134,8 +134,7 @@ final class NotInterested {
 
     // ---- the store -------------------------------------------------------------------
 
-    private static SharedPreferences prefs(Context ctx) {
-        IptvAccount a = IptvAccount.get(ctx);
+    private static SharedPreferences prefs(Context ctx, IptvAccount a) {
         return ctx.getSharedPreferences("iptv_notinterested_" + (a == null ? "none" : a.scope),
                 Context.MODE_PRIVATE);
     }
@@ -156,7 +155,7 @@ final class NotInterested {
         long rev = revision.get();
         if (scope.equals(memoScope) && rev == memoRevision) return;
         Set<String> keys = new HashSet<>(), tmdb = new HashSet<>();
-        for (Object v : prefs(ctx).getAll().values()) {
+        for (Object v : prefs(ctx, a).getAll().values()) {
             if (!(v instanceof String)) continue;
             try {
                 Entry e = Entry.from(new JSONObject((String) v));
@@ -193,7 +192,7 @@ final class NotInterested {
         List<Entry> out = new ArrayList<>();
         IptvAccount a = IptvAccount.get(ctx);
         if (a == null) return out;
-        for (Object v : prefs(ctx).getAll().values()) {
+        for (Object v : prefs(ctx, a).getAll().values()) {
             if (!(v instanceof String)) continue;
             try {
                 Entry e = Entry.from(new JSONObject((String) v));
@@ -204,8 +203,7 @@ final class NotInterested {
         return out;
     }
 
-    private static Entry entryFor(Context ctx, Catalog.Title t, boolean watched) {
-        IptvAccount a = IptvAccount.get(ctx);
+    private static Entry entryFor(IptvAccount a, Catalog.Title t, boolean watched) {
         Entry e = new Entry();
         e.key = keyOf(t);
         e.type = t.type;
@@ -221,14 +219,32 @@ final class NotInterested {
         return e;
     }
 
-    private static boolean dismiss(Context ctx, Catalog.Title t, boolean watched) {
+    private static final java.util.concurrent.ExecutorService writes = Work.pool(1);
+
+    static void save(android.app.Activity a, java.util.function.Predicate<IptvAccount> change,
+                     java.util.function.Consumer<Boolean> done) {
+        IptvAccount account = IptvAccount.get(a);
+        if (GuestMode.enabled(a) || account == null) { done.accept(false); return; }
+        writes.execute(() -> {
+            boolean saved = false;
+            try {
+                saved = account == IptvAccount.get(a) && !GuestMode.enabled(a) && change.test(account);
+            } catch (RuntimeException unavailable) { /* report failure below */ }
+            boolean ok = saved;
+            a.runOnUiThread(() -> {
+                if (!a.isDestroyed() && !a.isFinishing() && account == IptvAccount.get(a)) done.accept(ok);
+            });
+        });
+    }
+
+    private static boolean dismiss(Context ctx, IptvAccount account, Catalog.Title t, boolean watched) {
         if (ctx == null || !canWrite(GuestMode.enabled(ctx)) || !eligible(t)) return false;
-        synchronized (NotInterested.class) {
-            Entry e = entryFor(ctx, t, watched);
-            if (!e.valid()) return false;
+        synchronized (writes) {
+            Entry e = entryFor(account, t, watched);
+            if (!e.valid() || !account.scope.equals(e.scope)) return false;
             e.time = System.currentTimeMillis();
             try {
-                if (!prefs(ctx).edit().putString(e.key, e.json().toString()).commit()) return false;
+                if (!prefs(ctx, account).edit().putString(e.key, e.json().toString()).commit()) return false;
             } catch (Exception damaged) {
                 return false;
             }
@@ -239,20 +255,20 @@ final class NotInterested {
     }
 
     /** "Not interested": the title leaves the suggestion shelves and stays out. */
-    static boolean hide(Context ctx, Catalog.Title t) {
-        return dismiss(ctx, t, false);
+    static boolean hide(Context ctx, IptvAccount account, Catalog.Title t) {
+        return dismiss(ctx, account, t, false);
     }
 
     /** A metadata-only trending card marked watched (no provider id for the history). */
-    static boolean dismissWatched(Context ctx, Catalog.Title t) {
-        return dismiss(ctx, t, true);
+    static boolean dismissWatched(Context ctx, IptvAccount account, Catalog.Title t) {
+        return dismiss(ctx, account, t, true);
     }
 
     /** Brings a dismissed title back to the suggestions. */
-    static boolean unhide(Context ctx, String key) {
+    static boolean unhide(Context ctx, IptvAccount account, String key) {
         if (ctx == null || key == null || !canWrite(GuestMode.enabled(ctx))) return false;
-        synchronized (NotInterested.class) {
-            if (!prefs(ctx).edit().remove(key).commit()) return false;
+        synchronized (writes) {
+            if (!prefs(ctx, account).edit().remove(key).commit()) return false;
             revision.incrementAndGet();
             loadMemo(ctx);
             return true;
