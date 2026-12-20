@@ -212,7 +212,7 @@ public class TitleActivity extends GuardActivity {
 
     private static final class Page extends View {
 
-        private static final int B_PLAY = 0, B_LIST = 1, B_GUIDE = 2, B_RESTRICT = 3, B_KIDS = 4, B_REMIND = 5;
+        private static final int B_PLAY = 0, B_LIST = 1, B_GUIDE = 2, B_RESTRICT = 3, B_KIDS = 4, B_REMIND = 5, B_REFRESH_EP = 6;
         private static final float TEXT_L = 80, BTN_Y = 602, BTN_H = 76;
 
         private final TitleActivity act;
@@ -360,25 +360,15 @@ public class TitleActivity extends GuardActivity {
             IptvPlayback.snapshotSaverArt(parent, t);   // #105: episodes built from this parent inherit the series' known art
             SortedMap<Integer, List<IptvProgress>> loaded = null;
             boolean failed = false;
-            // Persisted after first load (R6): reopening serves the stored list with no
-            // request. Only Refresh data (markAllStale) makes it stale; then one refetch
-            // is attempted and the stale list is the fallback if it fails (R13).
-            EpisodeStore.Stored stored = EpisodeStore.read(getContext(), t.iptvScope, t.id);
-            if (stored != null && !stored.stale) {
-                loaded = stored.seasons;
-            } else if (stored != null
-                    && !EpisodeStore.claimFetchAttempt(getContext(), t.iptvScope, t.id)) {
-                loaded = stored.seasons;
-            } else {
-                try {
-                    loaded = IptvPlayback.loadEpisodes(getContext(), a, parent);
-                    if (loaded != null && !loaded.isEmpty())
-                        EpisodeStore.save(getContext(), t.iptvScope, t.id, loaded);
-                    else if (stored != null) loaded = stored.seasons;
-                } catch (Exception e) {
-                    if (stored != null) loaded = stored.seasons;
-                    else failed = true;
-                }
+            // #196: the shared loader owns staleness + the one fetch attempt.
+            // This page used to claim the attempt itself first, so the loader
+            // refused its own fetch and the stale list (10 episodes) was served
+            // forever, however often the library was refreshed.
+            try {
+                loaded = IptvPlayback.loadEpisodes(getContext(), a, parent);
+                if (loaded == null || loaded.isEmpty()) failed = loaded == null;
+            } catch (Exception e) {
+                failed = true;
             }
             final SortedMap<Integer, List<IptvProgress>> got = loaded;
             final boolean bad = failed;
@@ -529,6 +519,7 @@ public class TitleActivity extends GuardActivity {
             java.util.List<Integer> kinds = new java.util.ArrayList<>();
             kinds.add(B_PLAY); kinds.add(B_LIST);
             if (t.isSeries() || Iptv.LIVE.equals(t.type) && !Access.hidden(act,"guide")) kinds.add(B_GUIDE);
+            if (t.isSeries()) kinds.add(B_REFRESH_EP);   // #196: fetch this show's episodes now
             kinds.add(B_RESTRICT);
             if (!GuestMode.enabled(act) && t.id > 0 && t.iptvScope != null) kinds.add(B_KIDS);
             if (remindApplicable()) kinds.add(B_REMIND);
@@ -547,6 +538,7 @@ public class TitleActivity extends GuardActivity {
             if (kind == B_PLAY) return t.isSeries() ? (returningSeries ? "Continue watching" : "Start watching") : Iptv.LIVE.equals(t.type) ? "Watch live" : "Play movie";
             if (kind == B_RESTRICT) return "Restrictions";
             if (kind == B_GUIDE) return t.isSeries() ? "Episodes" : "Guide";
+            if (kind == B_REFRESH_EP) return "Refresh episodes";
             if (kind == B_KIDS) return GuestMode.watchContains(act,t.iptvScope,t.type,t.id) ? "✓ Guest watch list" : "Add to guest watch list";
             if (kind == B_REMIND) return Reminders.savedTitle(act,t.iptvScope,t) ? "✓ Reminder set" : "Remind me";
             return listed ? "✓ My List" : "+ My List";
@@ -1044,6 +1036,7 @@ public class TitleActivity extends GuardActivity {
                 },"launcher","list",t.type);
                 return;
             }
+            if (kind == B_REFRESH_EP) { refreshEpisodes(); return; }
             if (kind == B_PLAY) {
                 handoff = true;
                 if (Iptv.LIVE.equals(t.type)) act.releasePrime(true);
@@ -1062,6 +1055,45 @@ public class TitleActivity extends GuardActivity {
                 Library.Entry e = Library.get(act,t);
                 Library.setStatus(act,t,e != null && e.status == Library.WANT ? Library.NONE : Library.WANT); refreshList();
             },"list");
+        }
+
+        /** #196: "Refresh episodes" — fetch this show's episode list from the provider now. */
+        private void refreshEpisodes() {
+            IptvAccount a = IptvAccount.get(getContext());
+            if (a == null) return;
+            Toast.makeText(act, L10n.t("Refreshing episodes…"), Toast.LENGTH_SHORT).show();
+            IptvProgress parent = new IptvProgress(t.iptvScope, t.type, t.id, 0, t.title, t.extension, t.poster());
+            parent.category = t.iptvGroup;
+            parent.rating = t.rating;
+            String hero = t.backdropLarge();
+            parent.backdrop = hero == null ? "" : hero;
+            IptvPlayback.snapshotSaverArt(parent, t);
+            new Thread(() -> {
+                SortedMap<Integer, List<IptvProgress>> loaded = null;
+                try { loaded = IptvPlayback.loadEpisodes(getContext(), a, parent, true); }
+                catch (Exception ignored) { }
+                final SortedMap<Integer, List<IptvProgress>> got = loaded;
+                post(() -> {
+                    if (got == null || got.isEmpty()) {
+                        Toast.makeText(act, L10n.t("Episodes could not be refreshed. Previous list kept."),
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    int before = 0, after = 0;
+                    if (seasons != null) for (List<IptvProgress> eps : seasons.values()) before += eps.size();
+                    for (List<IptvProgress> eps : got.values()) after += eps.size();
+                    seasons = got;
+                    episodesFailed = false;
+                    seasonKeys.clear(); seasonKeys.addAll(got.keySet());
+                    visibleCache.clear(); epOverviews.clear(); tmdbAsked.clear();
+                    epSeason = Math.min(epSeason, Math.max(0, seasonKeys.size() - 1));
+                    refreshWatchMarks(); ensureTmdbSeason(); invalidate();
+                    Toast.makeText(act, L10n.t(after > before
+                                    ? "Episodes updated: " + after + " episodes."
+                                    : "Episodes up to date: " + after + " episodes."),
+                            Toast.LENGTH_LONG).show();
+                });
+            }, "refresh-episodes").start();
         }
 
         private int lastButton() {

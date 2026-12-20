@@ -117,7 +117,7 @@ public class Iptv78Test {
         RefreshCore.Report report = new RefreshCore.Report()
                 .record(RefreshCore.Component.LIVE, RefreshCore.Status.UPDATED, "")
                 .record(RefreshCore.Component.GUIDE, RefreshCore.Status.FAILED, "guide unavailable");
-        assertEquals("Partially updated", ManualRefresh.shortOutcome(report));
+        assertEquals("Partially updated — Guide not fully updated", ManualRefresh.shortOutcome(report));
         assertEquals(RefreshCore.Report.Overall.PARTIAL, report.overall());
         assertTrue(report.summary().contains("Guide failed (guide unavailable)"));
     }
@@ -149,7 +149,7 @@ public class Iptv78Test {
             File f = new File(root, "build.gradle");
             if (f.exists()) { gradle = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); break; }
         }
-        assertTrue(gradle != null && gradle.contains("versionCode 152"));
-        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.142'"));
+        assertTrue(gradle != null && gradle.contains("versionCode 153"));
+        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.143'"));
     }
 }

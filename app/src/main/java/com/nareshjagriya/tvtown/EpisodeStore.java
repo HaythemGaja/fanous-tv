@@ -107,6 +107,45 @@ final class EpisodeStore {
         return true;
     }
 
+    /** A per-series "Refresh episodes" tap: the next load fetches even if an attempt was claimed. */
+    static synchronized void clearFetchAttempt(Context c, String scope, int seriesId) {
+        prefs(c).edit().remove("attempt/" + scope + "/" + seriesId).commit();
+    }
+
+    /**
+     * Merge a fresh fetch over the stored list (#196): fetched episodes win per
+     * id and new ones (the 11th/12th episode) append in number order. A fetch
+     * that came back SHORTER than what is stored is treated as a partial
+     * provider answer — stored episodes it omitted are kept rather than
+     * silently dropped; a fetch at least as long is the provider's whole
+     * truth and replaces the list. Watched/resume records live in their own
+     * store keyed by episode id, so merging never touches them. Pure.
+     */
+    static SortedMap<Integer, List<IptvProgress>> mergeSeasons(
+            SortedMap<Integer, List<IptvProgress>> stored,
+            SortedMap<Integer, List<IptvProgress>> fetched) {
+        if (fetched == null || fetched.isEmpty()) return stored;
+        if (stored == null || stored.isEmpty()) return fetched;
+        int storedCount = 0, fetchedCount = 0;
+        for (List<IptvProgress> eps : stored.values()) storedCount += eps.size();
+        for (List<IptvProgress> eps : fetched.values()) fetchedCount += eps.size();
+        if (fetchedCount >= storedCount) return fetched;
+        SortedMap<Integer, List<IptvProgress>> merged = new TreeMap<>();
+        java.util.Set<Integer> fetchedIds = new java.util.HashSet<>();
+        for (Map.Entry<Integer, List<IptvProgress>> e : fetched.entrySet()) {
+            merged.put(e.getKey(), new ArrayList<>(e.getValue()));
+            for (IptvProgress ep : e.getValue()) fetchedIds.add(ep.id);
+        }
+        for (Map.Entry<Integer, List<IptvProgress>> e : stored.entrySet()) {
+            List<IptvProgress> season = merged.computeIfAbsent(e.getKey(), k -> new ArrayList<>());
+            for (IptvProgress ep : e.getValue())
+                if (!fetchedIds.contains(ep.id)) season.add(ep);
+            season.sort(java.util.Comparator.comparingInt(
+                    ep -> ep.episodeNumber < 0 ? Integer.MAX_VALUE : ep.episodeNumber));
+        }
+        return merged;
+    }
+
     private static File file(Context c, String scope, int seriesId) {
         return new File(c.getFilesDir(), "episodes-" + scope + "-" + seriesId + ".json");
     }

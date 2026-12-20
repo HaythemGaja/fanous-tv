@@ -21,6 +21,8 @@ final class VodControls extends LinearLayout {
         void speed();
         void episodes();
         void next();
+        void skipIntro();
+        void skipOutro();
         void visibility(boolean shown);
         /** Any transport interaction (focus, click, seek): the host restarts its pause clock (#105). */
         void interacted();
@@ -31,7 +33,7 @@ final class VodControls extends LinearLayout {
     private final TextView title, detail, episodeLine, elapsed, total, sleepLine;
     private final ImageView poster;
     private final SeekBar track;
-    private final Button toggle, rewind, forward, episodes, next;
+    private final Button toggle, rewind, forward, episodes, next, skipIntro, skipOutro;
     private final Typeface heading;
     private Player player;
     private String artwork;
@@ -132,6 +134,9 @@ final class VodControls extends LinearLayout {
         LinearLayout episodeRow = stacked ? buttons : secondary;
         episodes = button(episodeRow, "Episodes", "Choose an episode", 0, actions::episodes);
         next = button(episodeRow, "Next", "Next episode", 0, actions::next);
+        // #196: Skip intro/outro ride the same pill row, D-pad reachable like Next.
+        skipIntro = button(secondary, L10n.t("Skip intro"), L10n.t("Skip intro"), 0, actions::skipIntro);
+        skipOutro = button(secondary, L10n.t("Skip outro"), L10n.t("Skip outro"), 0, actions::skipOutro);
         button(secondary, "Aspect Ratio", "Aspect Ratio", 0, actions::aspect);
         button(secondary, "Speed", "Playback speed", 0, actions::speed);
         button(secondary, "Options", "Playback options", 0, actions::settings);
@@ -205,6 +210,8 @@ final class VodControls extends LinearLayout {
         episodeArtwork = episode;
         detail.setText(VodPanel.metadata(item));
         episodes.setVisibility(episode?VISIBLE:GONE);next.setVisibility(episode && hasNext?VISIBLE:GONE);
+        int skip = SkipSegments.shown(activity) ? VISIBLE : GONE;
+        skipIntro.setVisibility(skip); skipOutro.setVisibility(skip);
         if (changedType || !java.util.Objects.equals(artwork,item.art)) {
             artwork=item.art;poster.setImageDrawable(null);loadPoster();
         }

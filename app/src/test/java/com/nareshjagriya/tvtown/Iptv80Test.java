@@ -59,7 +59,7 @@ public class Iptv80Test {
                 .record(RefreshCore.Component.LIVE, RefreshCore.Status.UPDATED, "")
                 .record(RefreshCore.Component.GUIDE, RefreshCore.Status.UPDATED, "")
                 .record(RefreshCore.Component.DISCOVERY, RefreshCore.Status.FAILED, "discovery unavailable");
-        assertEquals("Partially updated", ManualRefresh.shortOutcome(report));
+        assertEquals("Partially updated — Discovery not fully updated", ManualRefresh.shortOutcome(report));
         assertEquals(RefreshCore.Report.Overall.PARTIAL, report.overall());
         assertTrue(report.summary().contains("Discovery failed (discovery unavailable)"));
         // And the kept empty-report behaviour: nothing recorded, catalog failed.
@@ -115,7 +115,7 @@ public class Iptv80Test {
             File f = new File(root, "build.gradle");
             if (f.exists()) { gradle = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); break; }
         }
-        assertTrue(gradle != null && gradle.contains("versionCode 152"));
-        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.142'"));
+        assertTrue(gradle != null && gradle.contains("versionCode 153"));
+        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.143'"));
     }
 }

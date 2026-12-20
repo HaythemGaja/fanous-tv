@@ -143,7 +143,19 @@ final class ManualRefresh {
         // #133: SKIPPED never fails a report, but one where nothing was even
         // attempted must not read "Updated" on the Settings row.
         if (!anyNotOk) return anyUpdated ? "Updated" : "Nothing refreshed";
-        if (anyUpdated) return "Partially updated";
+        if (anyUpdated) {
+            // #196: name what did not update, so the row is actionable —
+            // "Partially updated" alone told the viewer nothing to retry.
+            StringBuilder lagging = new StringBuilder();
+            for (RefreshCore.Outcome o : report.all()) {
+                if (o.ok() || o.status == RefreshCore.Status.PARTIAL && o.detail.isEmpty()) continue;
+                if (o.status == RefreshCore.Status.UPDATED) continue;
+                if (lagging.length() > 0) lagging.append(", ");
+                lagging.append(o.component.label);
+            }
+            return lagging.length() == 0 ? "Partially updated"
+                    : "Partially updated — " + lagging + " not fully updated";
+        }
         if (anyKept) return "Kept previous";
         return "Failed";
     }

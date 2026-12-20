@@ -386,6 +386,8 @@ public final class IptvPlayback extends GuardActivity {
                 public void speed(){vodSpeed();}
                 public void episodes(){showEpisodesOverlay();}
                 public void next(){playNextEpisode();}
+                public void skipIntro(){skipIntroSegment();}
+                public void skipOutro(){skipOutroSegment();}
                 public void visibility(boolean shown) { positionCaptions(shown); }
                 public void interacted(){ saver.onInteraction(android.os.SystemClock.uptimeMillis()); }   // #105: any transport interaction restarts the pause clock
             });
@@ -1490,6 +1492,32 @@ public final class IptvPlayback extends GuardActivity {
     /** Next Episode shows only while there is a next episode; at the last one it is hidden. */
     private void updateNextEpisodeButton() {
         if (vod != null && launchedItem != null) vod.item(launchedItem,nextEpisode()!=null);
+    }
+
+    /** #196 Skip intro: jump the chosen intro length forward from here, announced. */
+    private void skipIntroSegment() {
+        if (player == null || !player.isCurrentMediaItemSeekable()) return;
+        int seconds = SkipSegments.introSeconds(this);
+        player.seekTo(SkipSegments.introTarget(player.getCurrentPosition(), player.getDuration(), seconds));
+        Toast.makeText(this, L10n.t("Skipped intro") + " · " + seconds + "s", Toast.LENGTH_SHORT).show();
+        if (vod != null) vod.interact();
+    }
+
+    /**
+     * #196 Skip outro: with a next episode, play it (current episode is not
+     * marked watched — only reaching its end does that, as with Next);
+     * otherwise jump to the last stretch of credits and let it play out.
+     */
+    private void skipOutroSegment() {
+        if (item != null && item.seriesId > 0 && nextEpisode() != null) {
+            Toast.makeText(this, L10n.t("Skipped outro"), Toast.LENGTH_SHORT).show();
+            playNextEpisode();
+            return;
+        }
+        if (player == null || !player.isCurrentMediaItemSeekable()) return;
+        player.seekTo(SkipSegments.outroTarget(player.getCurrentPosition(), player.getDuration()));
+        Toast.makeText(this, L10n.t("Skipped outro"), Toast.LENGTH_SHORT).show();
+        if (vod != null) vod.interact();
     }
 
     private void playNextEpisode() {
@@ -2940,12 +2968,24 @@ public final class IptvPlayback extends GuardActivity {
      * the title page's own episodes section so both always agree.
      */
     static SortedMap<Integer,List<IptvProgress>> loadEpisodes(Context c,IptvAccount account,IptvProgress parent) throws Exception {
-        // R6: persisted episodes are served on reopen; only Refresh data (which
-        // marks the store stale) refetches, once, with the stale list as fallback.
+        return loadEpisodes(c, account, parent, false);
+    }
+
+    /**
+     * The one episode loader. R6: persisted episodes are served on reopen; only
+     * Refresh data (which marks the store stale) refetches, once, with the stale
+     * list as fallback. force is the title page's "Refresh episodes" tap: it
+     * fetches now regardless of staleness/attempts (#196). The fetch attempt is
+     * claimed HERE and nowhere else — the title page used to claim it too, so
+     * this loader saw its own claim as "already tried" and served the stale
+     * list forever; new episodes never appeared after a library refresh.
+     */
+    static SortedMap<Integer,List<IptvProgress>> loadEpisodes(Context c,IptvAccount account,IptvProgress parent,boolean force) throws Exception {
         EpisodeStore.Stored stored = EpisodeStore.read(c, account.scope, parent.id);
-        if (stored != null && !stored.stale) return stored.seasons;
-        if (stored != null && !EpisodeStore.claimFetchAttempt(c, account.scope, parent.id))
+        if (!force && stored != null && !stored.stale) return stored.seasons;
+        if (!force && stored != null && !EpisodeStore.claimFetchAttempt(c, account.scope, parent.id))
             return stored.seasons;
+        if (force) EpisodeStore.clearFetchAttempt(c, account.scope, parent.id);
         SortedMap<Integer,List<IptvProgress>> seasons;
         try {
             seasons = fetchEpisodes(c, account, parent);
@@ -2953,8 +2993,11 @@ public final class IptvPlayback extends GuardActivity {
             if (stored != null) return stored.seasons;
             throw failure;
         }
-        if (!seasons.isEmpty()) EpisodeStore.save(c, account.scope, parent.id, seasons);
-        return seasons.isEmpty() && stored != null ? stored.seasons : seasons;
+        if (seasons.isEmpty()) return stored != null ? stored.seasons : seasons;
+        SortedMap<Integer,List<IptvProgress>> merged =
+                EpisodeStore.mergeSeasons(stored == null ? null : stored.seasons, seasons);
+        EpisodeStore.save(c, account.scope, parent.id, merged);
+        return merged;
     }
 
     private static SortedMap<Integer,List<IptvProgress>> fetchEpisodes(Context c,IptvAccount account,IptvProgress parent) throws Exception {

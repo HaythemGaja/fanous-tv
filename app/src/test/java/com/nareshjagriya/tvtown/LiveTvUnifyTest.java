@@ -173,7 +173,7 @@ public class LiveTvUnifyTest {
 
     @Test public void versionBumped() throws Exception {
         String gradle = gradle();
-        assertTrue(gradle.contains("versionCode 152"));
-        assertTrue(gradle.contains("versionName '1.3-iptv.142'"));
+        assertTrue(gradle.contains("versionCode 153"));
+        assertTrue(gradle.contains("versionName '1.3-iptv.143'"));
     }
 }

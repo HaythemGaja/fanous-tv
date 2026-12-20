@@ -145,8 +145,12 @@ final class GuideData {
                 return new RefreshCore.Outcome(RefreshCore.Component.GUIDE,
                         RefreshCore.Status.UPDATED, "");
             case PANEL_MARKED_STALE:
+                // #196: marking panel listings stale IS the completed guide
+                // refresh (each refetches on view by design) — reporting it
+                // PARTIAL made every library refresh read "Partially updated"
+                // even when Live/Movies/Series all updated.
                 return new RefreshCore.Outcome(RefreshCore.Component.GUIDE,
-                        RefreshCore.Status.PARTIAL,
+                        RefreshCore.Status.UPDATED,
                         stalePanelChannels(db) + " panel listings refresh as channels are viewed");
             case KEPT_PREVIOUS:
                 return new RefreshCore.Outcome(RefreshCore.Component.GUIDE,

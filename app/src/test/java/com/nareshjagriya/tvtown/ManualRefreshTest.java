@@ -126,7 +126,7 @@ public class ManualRefreshTest {
         assertEquals("Updated", ManualRefresh.shortOutcome(new RefreshCore.Report()
                 .record(RefreshCore.Component.LIVE, RefreshCore.Status.UPDATED, "")
                 .record(RefreshCore.Component.GUIDE, RefreshCore.Status.SKIPPED, "no guide source")));
-        assertEquals("Partially updated", ManualRefresh.shortOutcome(new RefreshCore.Report()
+        assertEquals("Partially updated — Movies not fully updated", ManualRefresh.shortOutcome(new RefreshCore.Report()
                 .record(RefreshCore.Component.LIVE, RefreshCore.Status.UPDATED, "")
                 .record(RefreshCore.Component.MOVIES, RefreshCore.Status.KEPT_PREVIOUS, "offline")));
         assertEquals("Kept previous", ManualRefresh.shortOutcome(new RefreshCore.Report()
