@@ -227,8 +227,8 @@ public class Iptv63Test {
             if (f.exists()) { gradle = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); break; }
         }
         assertNotNull("build.gradle not found from " + System.getProperty("user.dir"), gradle);
-        assertTrue(gradle.contains("versionCode 153"));
-        assertTrue(gradle.contains("versionName '1.3-iptv.143'"));
+        assertTrue(gradle.contains("versionCode 154"));
+        assertTrue(gradle.contains("versionName '1.3-iptv.144'"));
         assertTrue(gradle.contains("abiFilters 'armeabi-v7a', 'arm64-v8a'"));   // both ABIs stand
     }
 }

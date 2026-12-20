@@ -48,8 +48,8 @@ public class Iptv60Test {
             File f = new File(root, "build.gradle");
             if (f.exists()) { gradle = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); break; }
         }
-        assertTrue(gradle != null && gradle.contains("versionCode 153"));
-        assertTrue(gradle.contains("versionName '1.3-iptv.143'"));
+        assertTrue(gradle != null && gradle.contains("versionCode 154"));
+        assertTrue(gradle.contains("versionName '1.3-iptv.144'"));
     }
 
     // ---- artwork: suit the surface, never a stretched thumbnail ----------------

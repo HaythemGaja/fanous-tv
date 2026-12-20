@@ -2974,30 +2974,49 @@ public final class IptvPlayback extends GuardActivity {
     /**
      * The one episode loader. R6: persisted episodes are served on reopen; only
      * Refresh data (which marks the store stale) refetches, once, with the stale
-     * list as fallback. force is the title page's "Refresh episodes" tap: it
-     * fetches now regardless of staleness/attempts (#196). The fetch attempt is
+     * list as fallback. force fetches now regardless of staleness/attempts:
+     * the title page's "Refresh episodes" tap (#196) and, since #198, every
+     * series title-page open (owner's per-title-on-open exception; library
+     * refresh stays manual). A forced fetch that fails or returns empty
+     * throws, so the page can keep its stored list with an honest note; the
+     * stored copy in EpisodeStore is untouched either way. Concurrent forced
+     * fetches for one show dedupe: a second caller with a stored list gets
+     * that list instead of a second provider request. The fetch attempt is
      * claimed HERE and nowhere else — the title page used to claim it too, so
      * this loader saw its own claim as "already tried" and served the stale
      * list forever; new episodes never appeared after a library refresh.
      */
+    private static final Set<String> episodeFetches = Collections.synchronizedSet(new HashSet<>());
+
     static SortedMap<Integer,List<IptvProgress>> loadEpisodes(Context c,IptvAccount account,IptvProgress parent,boolean force) throws Exception {
         EpisodeStore.Stored stored = EpisodeStore.read(c, account.scope, parent.id);
         if (!force && stored != null && !stored.stale) return stored.seasons;
         if (!force && stored != null && !EpisodeStore.claimFetchAttempt(c, account.scope, parent.id))
             return stored.seasons;
         if (force) EpisodeStore.clearFetchAttempt(c, account.scope, parent.id);
-        SortedMap<Integer,List<IptvProgress>> seasons;
+        String fetchKey = account.scope + "/" + parent.id;
+        if (!episodeFetches.add(fetchKey) && stored != null) return stored.seasons;   // #198 dedupe
         try {
-            seasons = fetchEpisodes(c, account, parent);
-        } catch (Exception failure) {
-            if (stored != null) return stored.seasons;
-            throw failure;
+            SortedMap<Integer,List<IptvProgress>> seasons;
+            try {
+                seasons = fetchEpisodes(c, account, parent);
+            } catch (Exception failure) {
+                if (!force && stored != null) return stored.seasons;
+                throw failure;
+            }
+            if (seasons.isEmpty()) {
+                if (force) throw new java.io.IOException("provider returned no episodes");
+                return stored != null ? stored.seasons : seasons;
+            }
+            // Re-read: a concurrent fetch may have merged newer episodes meanwhile.
+            EpisodeStore.Stored latest = EpisodeStore.read(c, account.scope, parent.id);
+            SortedMap<Integer,List<IptvProgress>> merged = EpisodeStore.mergeSeasons(
+                    latest == null ? (stored == null ? null : stored.seasons) : latest.seasons, seasons);
+            EpisodeStore.save(c, account.scope, parent.id, merged);
+            return merged;
+        } finally {
+            episodeFetches.remove(fetchKey);
         }
-        if (seasons.isEmpty()) return stored != null ? stored.seasons : seasons;
-        SortedMap<Integer,List<IptvProgress>> merged =
-                EpisodeStore.mergeSeasons(stored == null ? null : stored.seasons, seasons);
-        EpisodeStore.save(c, account.scope, parent.id, merged);
-        return merged;
     }
 
     private static SortedMap<Integer,List<IptvProgress>> fetchEpisodes(Context c,IptvAccount account,IptvProgress parent) throws Exception {

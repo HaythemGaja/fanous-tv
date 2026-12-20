@@ -236,6 +236,9 @@ public class TitleActivity extends GuardActivity {
         private final Map<Long, StaticLayout> epOverviews = new HashMap<>();
         private boolean[] seasonWatched = new boolean[0];   // #195: per-season finished marks for the tabs, re-read on load/resume, never per frame
         private boolean episodesFailed;
+        private boolean episodesUpdating;   // #198: fresh fetch in flight behind the stored list
+        private String episodesNote;        // #198: small honest note (update failed, saved list shown)
+        private int epLoadGen;              // #198: leaving the page ignores a late landing
         private int epSeason, epSel, epFocus;
         private float epFromY, epToY;
         private long epAt;
@@ -274,7 +277,7 @@ public class TitleActivity extends GuardActivity {
             }catch(java.io.IOException ignored){}
             post(()->{if(actVisible()){story=null;invalidate();removeCallbacks(guideTick);postDelayed(guideTick,60000);}});
         }
-        @Override protected void onDetachedFromWindow(){removeCallbacks(guideTick);super.onDetachedFromWindow();}
+        @Override protected void onDetachedFromWindow(){epLoadGen++;removeCallbacks(guideTick);super.onDetachedFromWindow();}
         private final Runnable imageChanged=this::postInvalidate;
         private final Paint gradient=new Paint();
         private boolean listed, returningSeries;
@@ -344,8 +347,16 @@ public class TitleActivity extends GuardActivity {
             if (t.isSeries()) loadEpisodes();
         }
 
-        /** The series' seasons and episodes, through the same loader the player uses. */
+        /**
+         * #198: opening a series updates its episodes. The stored list shows
+         * immediately (no blank wait), a fresh provider fetch runs behind it
+         * on every open (the owner's per-title-on-open exception; library
+         * refresh stays manual), and the merged list lands in place keeping
+         * season tab, focused episode and focus zone. Toast only when the
+         * count grew; a failed fetch keeps the stored list with a small note.
+         */
         private void loadEpisodes() {
+            if (!EpisodeOpenUpdate.shouldFetchOnOpen(t.isSeries())) return;
             IptvAccount a = IptvAccount.get(getContext());
             if (a == null) {
                 episodesFailed = true;
@@ -358,33 +369,71 @@ public class TitleActivity extends GuardActivity {
             String hero = t.backdropLarge();
             parent.backdrop = hero == null ? "" : hero;
             IptvPlayback.snapshotSaverArt(parent, t);   // #105: episodes built from this parent inherit the series' known art
-            SortedMap<Integer, List<IptvProgress>> loaded = null;
-            boolean failed = false;
-            // #196: the shared loader owns staleness + the one fetch attempt.
-            // This page used to claim the attempt itself first, so the loader
-            // refused its own fetch and the stale list (10 episodes) was served
-            // forever, however often the library was refreshed.
-            try {
-                loaded = IptvPlayback.loadEpisodes(getContext(), a, parent);
-                if (loaded == null || loaded.isEmpty()) failed = loaded == null;
-            } catch (Exception e) {
-                failed = true;
-            }
-            final SortedMap<Integer, List<IptvProgress>> got = loaded;
-            final boolean bad = failed;
-            post(() -> {
-                seasons = got;
-                episodesFailed = bad;
-                seasonKeys.clear();
-                visibleCache.clear();
-                epOverviews.clear();
-                if (got != null) seasonKeys.addAll(got.keySet());
+            final int gen = ++epLoadGen;
+            // Phase 1: stored episodes right away.
+            EpisodeStore.Stored stored = EpisodeStore.read(getContext(), a.scope, t.id);
+            final SortedMap<Integer, List<IptvProgress>> saved =
+                    stored == null ? null : stored.seasons;
+            if (saved != null && !saved.isEmpty()) post(() -> {
+                if (gen != epLoadGen || !isAttachedToWindow()) return;
+                seasons = saved;
+                episodesFailed = false;
+                episodesUpdating = true;
+                seasonKeys.clear(); seasonKeys.addAll(saved.keySet());
+                visibleCache.clear(); epOverviews.clear();
                 refreshWatchMarks();
                 selectLastEpisode();
                 ensureTmdbSeason();
                 openOnEpisodes();
                 act.focusWarmup();
                 invalidate();
+            });
+            // Phase 2: fresh fetch on every open, merged over stored by the loader.
+            SortedMap<Integer, List<IptvProgress>> loaded = null;
+            boolean failed = false;
+            try {
+                loaded = IptvPlayback.loadEpisodes(getContext(), a, parent, true);
+                if (loaded == null) failed = true;
+            } catch (Exception e) {
+                failed = true;
+            }
+            final SortedMap<Integer, List<IptvProgress>> got = loaded;
+            final boolean bad = failed;
+            post(() -> {
+                if (gen != epLoadGen || !isAttachedToWindow()) return;   // left the page: ignore landing
+                if (a != IptvAccount.get(getContext())) return;           // account switched mid-fetch
+                episodesUpdating = false;
+                if (bad || got == null || got.isEmpty()) {
+                    if (seasons == null || seasons.isEmpty()) {
+                        seasons = got;
+                        episodesFailed = bad;
+                        seasonKeys.clear();
+                        if (got != null) seasonKeys.addAll(got.keySet());
+                    } else {
+                        episodesNote = "Couldn't update episodes — showing saved list.";
+                    }
+                    invalidate();
+                    return;
+                }
+                boolean grew = EpisodeOpenUpdate.countChanged(seasons, got);
+                int seasonNumber = currentSeasonNumber();
+                List<IptvProgress> focused = currentEpisodes();
+                int focusedId = epSel >= 0 && epSel < focused.size() ? focused.get(epSel).id : -1;
+                boolean firstLanding = seasons == null || seasons.isEmpty();
+                seasons = got;
+                episodesFailed = false;
+                episodesNote = null;
+                seasonKeys.clear(); seasonKeys.addAll(got.keySet());
+                visibleCache.clear(); epOverviews.clear();
+                epSeason = EpisodeOpenUpdate.restoreSeason(seasonKeys, seasonNumber, epSeason);
+                epSel = EpisodeOpenUpdate.restoreSelection(currentEpisodes(), focusedId, epSel);
+                refreshWatchMarks();
+                if (firstLanding) { selectLastEpisode(); openOnEpisodes(); }
+                ensureTmdbSeason();
+                act.focusWarmup();
+                invalidate();
+                if (grew) Toast.makeText(act, L10n.t("Episodes updated: "
+                        + EpisodeOpenUpdate.count(got) + " episodes."), Toast.LENGTH_LONG).show();
             });
         }
 
@@ -627,6 +676,10 @@ public class TitleActivity extends GuardActivity {
             if (!t.isSeries()) return;
             float right = x + room;
             c.drawText(L10n.t("Episodes"), x, (EP_TOP + 36) * k, label);
+            String epStatus = episodesUpdating ? L10n.t("Updating episodes…")
+                    : episodesNote == null ? null : L10n.t(episodesNote);
+            if (epStatus != null)
+                c.drawText(epStatus, x + label.measureText(L10n.t("Episodes")) + 28 * k, (EP_TOP + 36) * k, label);
             if (seasons == null) {
                 c.drawText(episodesFailed ? L10n.t("Could not load episodes.") : L10n.t("Loading episodes…"), x, (EP_TOP + 96) * k, body);
                 return;

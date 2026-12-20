@@ -236,8 +236,8 @@ public class Iptv137Pass81Test {
             if (f.exists()) { found = f; break; }
         }
         assertTrue(found != null && new String(Files.readAllBytes(found.toPath()), StandardCharsets.UTF_8)
-                .contains("versionName '1.3-iptv.143'"));
+                .contains("versionName '1.3-iptv.144'"));
         assertTrue(found != null && new String(Files.readAllBytes(found.toPath()), StandardCharsets.UTF_8)
-                .contains("versionCode 153"));
+                .contains("versionCode 154"));
     }
 }

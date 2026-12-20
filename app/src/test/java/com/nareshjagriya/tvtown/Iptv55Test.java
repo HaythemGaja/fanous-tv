@@ -121,7 +121,7 @@ public class Iptv55Test {
             File f = new File(p);
             if (f.exists()) { gradle = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); break; }
         }
-        assertTrue(gradle.contains("versionCode 153"));
-        assertTrue(gradle.contains("versionName '1.3-iptv.143'"));
+        assertTrue(gradle.contains("versionCode 154"));
+        assertTrue(gradle.contains("versionName '1.3-iptv.144'"));
     }
 }

@@ -50,7 +50,8 @@ public class Iptv143Test {
         String title = source("TitleActivity.java");
         assertFalse("double-claim was the stale-episodes root cause",
                 title.contains("claimFetchAttempt"));
-        assertTrue(title.contains("IptvPlayback.loadEpisodes(getContext(), a, parent)"));
+        // #198 (.144): open now force-fetches; the double-claim stays gone.
+        assertTrue(title.contains("IptvPlayback.loadEpisodes(getContext(), a, parent, true)"));
         assertTrue("per-show manual refresh entry", title.contains("\"Refresh episodes\""));
         assertTrue(title.contains("loadEpisodes(getContext(), a, parent, true)"));
         String playback = source("IptvPlayback.java");
