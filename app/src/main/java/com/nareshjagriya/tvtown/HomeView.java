@@ -5843,6 +5843,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         panel.add(GlassSheet.ACTION, L10n.t("Subtitle background"), kit.glyph(WheelArt.Glyph.NOTE,38), SettingsCatalog.SUBTITLE_BACKGROUND);
         panel.add(GlassSheet.ACTION, L10n.t("Skip intro/outro buttons"), kit.glyph(WheelArt.Glyph.PLAY,38), SettingsCatalog.SKIP_SEGMENTS);
         panel.add(GlassSheet.ACTION, L10n.t("Intro skip length"), kit.glyph(WheelArt.Glyph.PLAY,38), SettingsCatalog.INTRO_LENGTH);
+        panel.add(GlassSheet.ACTION, L10n.t("Remote shortcuts"), kit.glyph(WheelArt.Glyph.PLAY,38), SettingsCatalog.REMOTE_SHORTCUTS);
         panel.parent = from;
         panel.layout(getWidth(), getHeight(), 900, 9);
         sheet = panel;
@@ -6226,7 +6227,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         Context c = getContext();
         String[] p = tag.split(":", 3);
         if (p.length == 3 && (p[1].equals("subtitle_size") || p[1].equals("subtitle_background")
-                || p[1].equals("skip_segments") || p[1].equals("intro_length"))
+                || p[1].equals("skip_segments") || p[1].equals("intro_length") || p[1].equals("remote_shortcuts"))
                 && !Access.permitted(c,"setting/" + SettingsCatalog.PLAYBACK)) {
             gate("setting/" + SettingsCatalog.PLAYBACK, () -> pickerChose(s,r,tag)); return;
         }
@@ -6245,6 +6246,11 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         if (p.length == 3 && p[1].equals("skip_segments")) {
             if (!p[2].equals("on") && !p[2].equals("off")) return;
             SkipSegments.setShown(c, p[2].equals("on"));
+            closeSheet(); return;
+        }
+        if (p.length == 3 && p[1].equals("remote_shortcuts")) {
+            if (!p[2].equals("on") && !p[2].equals("off")) return;
+            RemoteShortcuts.setEnabled(c, p[2].equals("on"));
             closeSheet(); return;
         }
         if (p.length == 3 && p[1].equals("intro_length")) {
@@ -6394,6 +6400,7 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
             case SettingsCatalog.SUBTITLE_BACKGROUND: return L10n.t(SubtitleStyles.global(c).darkBox ? "Dark box" : "None");
             case SettingsCatalog.SKIP_SEGMENTS: return L10n.t(SkipSegments.shown(c) ? "On" : "Off");
             case SettingsCatalog.INTRO_LENGTH: return SkipSegments.introSeconds(c) + "s";
+            case SettingsCatalog.REMOTE_SHORTCUTS: return L10n.t(RemoteShortcuts.enabled(c) ? "On" : "Off");
             case "lite_mode": return Lite.on ? "On" : "Off";
             case SOURCE_SETTING: {   // the active source's name — the subtle indicator (.30, #59)
                 IptvAccount.SourceInfo active = IptvAccount.activeSource(c);
@@ -6507,7 +6514,8 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
         }
         String tag = String.valueOf(r.tag);
         if ((tag.equals(SettingsCatalog.SUBTITLE_SIZE) || tag.equals(SettingsCatalog.SUBTITLE_BACKGROUND)
-                || tag.equals(SettingsCatalog.SKIP_SEGMENTS) || tag.equals(SettingsCatalog.INTRO_LENGTH))
+                || tag.equals(SettingsCatalog.SKIP_SEGMENTS) || tag.equals(SettingsCatalog.INTRO_LENGTH)
+                || tag.equals(SettingsCatalog.REMOTE_SHORTCUTS))
                 && !Access.permitted(getContext(),"setting/" + SettingsCatalog.PLAYBACK)) {
             gate("setting/" + SettingsCatalog.PLAYBACK, () -> activate(s,r)); return;
         }
@@ -6543,6 +6551,12 @@ public class HomeView extends View implements Choreographer.FrameCallback, Glass
             openPicker(s, L10n.t("Skip intro/outro buttons"), "skip_segments", new String[]{"on","off"},
                     L10n.labels(new String[]{"On","Off"}),
                     java.util.Collections.singletonList(SkipSegments.shown(getContext()) ? "on" : "off"));
+            return;
+        }
+        if (tag.equals(SettingsCatalog.REMOTE_SHORTCUTS)) {
+            openPicker(s, L10n.t("Remote shortcuts"), "remote_shortcuts", new String[]{"on","off"},
+                    L10n.labels(new String[]{"On","Off"}),
+                    java.util.Collections.singletonList(RemoteShortcuts.enabled(getContext()) ? "on" : "off"));
             return;
         }
         if (tag.equals(SettingsCatalog.INTRO_LENGTH)) {

@@ -30,7 +30,7 @@ final class VodControls extends LinearLayout {
     private final Activity activity;
     private final Actions actions;
     private String toggleLabel = "";
-    private final TextView title, detail, episodeLine, elapsed, total, sleepLine;
+    private final TextView title, detail, episodeLine, elapsed, total, sleepLine, hints;
     private final ImageView poster;
     private final SeekBar track;
     private final Button toggle, rewind, forward, episodes, next, skipIntro, skipOutro;
@@ -152,6 +152,12 @@ final class VodControls extends LinearLayout {
             params.topMargin = dp(4);
             addView(secondary, params);
         }
+        // #199: shortcut hints ride the controls — shown and hidden with them,
+        // under the pills so they never cover the seek bar or title.
+        hints = text(14, NoirKit.IVORY_SOFT);
+        LayoutParams hintLp = new LayoutParams(-1, -2);
+        hintLp.topMargin = dp(8);
+        addView(hints, hintLp);
         setVisibility(GONE);
     }
 
@@ -212,6 +218,7 @@ final class VodControls extends LinearLayout {
         episodes.setVisibility(episode?VISIBLE:GONE);next.setVisibility(episode && hasNext?VISIBLE:GONE);
         int skip = SkipSegments.shown(activity) ? VISIBLE : GONE;
         skipIntro.setVisibility(skip); skipOutro.setVisibility(skip);
+        refreshHints(episode);
         if (changedType || !java.util.Objects.equals(artwork,item.art)) {
             artwork=item.art;poster.setImageDrawable(null);loadPoster();
         }
@@ -225,9 +232,18 @@ final class VodControls extends LinearLayout {
             poster.setImageBitmap(b);
         }
     }
+    /** #199: contextual shortcut hints; gone entirely when shortcuts are off. */
+    private void refreshHints(boolean episode) {
+        if (!RemoteShortcuts.enabled(activity)) { hints.setVisibility(GONE); return; }
+        hints.setVisibility(VISIBLE);
+        hints.setText(episode
+                ? L10n.t("OK Play/Pause · Down Controls · Hold Down Next episode · Hold Up Previous episode · Left/Right Seek 10s, hold 30s")
+                : L10n.t("OK Play/Pause · Down Controls · Hold OK Controls · Left/Right Seek 10s, hold 30s"));
+    }
     void show(){
         if (player==null) return;
         boolean first=getVisibility()!=VISIBLE;
+        refreshHints(episodeArtwork);
         setVisibility(VISIBLE);
         sync();
         if (first) {

@@ -11,7 +11,8 @@ final class SettingsCatalog {
     static final String PLAYBACK = "playback_defaults", PAUSE = "pause_live_tv",
             KIDS = "kids_mode", REMINDERS = "reminders",
             SUBTITLE_SIZE = "default_subtitle_size", SUBTITLE_BACKGROUND = "default_subtitle_background",
-            SKIP_SEGMENTS = "skip_intro_outro", INTRO_LENGTH = "intro_length";
+            SKIP_SEGMENTS = "skip_intro_outro", INTRO_LENGTH = "intro_length",
+            REMOTE_SHORTCUTS = "remote_shortcuts";
     // Only actual subpages/pickers: actions that report a value or perform an operation have no arrow.
     // VALUE rows draw a capsule, but must be marked so Right opens the picker.
     /** Refresh library (#71): an action row in the Library section; runs ManualRefresh, opens no subpage. */

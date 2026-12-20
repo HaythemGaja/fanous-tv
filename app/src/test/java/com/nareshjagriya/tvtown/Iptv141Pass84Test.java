@@ -91,8 +91,8 @@ public class Iptv141Pass84Test {
         }
         assertTrue(found != null);
         String gradle = new String(Files.readAllBytes(found.toPath()), StandardCharsets.UTF_8);
-        assertTrue(gradle.contains("versionCode 154"));
-        assertTrue(gradle.contains("versionName '1.3-iptv.144'"));
+        assertTrue(gradle.contains("versionCode 155"));
+        assertTrue(gradle.contains("versionName '1.3-iptv.145'"));
     }
 
     @Test public void smartCacheAndDiscoverResumeTrackSuggestionRevisions() throws Exception {

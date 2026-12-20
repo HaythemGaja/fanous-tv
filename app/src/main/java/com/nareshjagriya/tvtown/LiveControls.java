@@ -54,7 +54,7 @@ final class LiveControls extends LinearLayout {
 
     private final Activity activity;
     private final Actions actions;
-    private final TextView title, detail, nowLabel, nowText, nextLabel, nextText, sleepLine;
+    private final TextView title, detail, nowLabel, nowText, nextLabel, nextText, sleepLine, hints;
     private final ImageView logo;
     private final Button toggle, audio, last;
     private final LinearLayout nowNextPanel, nowRow, nextRow;
@@ -210,6 +210,11 @@ final class LiveControls extends LinearLayout {
             params.topMargin = dp(4);
             addView(secondary, params);
         }
+        // #199: shortcut hints under the pills, shown/hidden with the transport.
+        hints = text(14, NoirKit.IVORY_SOFT);
+        LayoutParams hintLp = new LayoutParams(-1, -2);
+        hintLp.topMargin = dp(8);
+        addView(hints, hintLp);
         toggle.setId(View.generateViewId());
         track.setId(View.generateViewId());
         track.setNextFocusDownId(toggle.getId());
@@ -378,6 +383,14 @@ final class LiveControls extends LinearLayout {
             spanView.setText(LiveScrub.spanLabel(s.spanMs()));
         } else {
             track.setEnabled(false);
+        }
+        // #199: contextual shortcut hints; scrub named only when a window exists.
+        if (!RemoteShortcuts.enabled(activity)) hints.setVisibility(GONE);
+        else {
+            hints.setVisibility(VISIBLE);
+            hints.setText(showBar
+                    ? L10n.t("OK Pause/Play · Up/Down Channel · Hold Down Next channel · Hold Up Previous channel · Left/Right Scrub")
+                    : L10n.t("OK Pause/Play · Up/Down Channel · Hold Down Next channel · Hold Up Previous channel"));
         }
         String shift = actions.timeshiftStatus();
         if (shift != null && !shift.equals(timeshiftLine.getText().toString())) timeshiftLine.setText(shift);

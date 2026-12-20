@@ -42,6 +42,19 @@ final class LiveRemote {
      *                 status line says buffering is unavailable
      */
     static Action action(int key, int repeats, boolean visible, int consumedKey, boolean entering, boolean canScrub) {
+        return action(key, repeats, visible, consumedKey, entering, canScrub, false);
+    }
+
+    /**
+     * With remote shortcuts on (#199): OK on the bare picture pauses/plays
+     * (refused honestly where no buffer exists, as the media key already
+     * was; a hold raises the transport), and the media next/previous keys
+     * zap. Tap Up/Down keep their long-standing zap directions; holding
+     * Down/Up zaps next/previous in the owner's episode direction — see
+     * {@link #holdAction}. Off: the pre-.145 map exactly.
+     */
+    static Action action(int key, int repeats, boolean visible, int consumedKey, boolean entering, boolean canScrub,
+                         boolean shortcuts) {
         boolean continuing = repeats > 0 && key == consumedKey;
         if (digit(key) >= 0) return continuing ? Action.CONSUME : Action.DIGIT;
         if (entering) {
@@ -72,12 +85,26 @@ final class LiveRemote {
             case KeyEvent.KEYCODE_MEDIA_PAUSE -> Action.PAUSE;
             case KeyEvent.KEYCODE_CHANNEL_UP -> Action.ZAP_NEXT;
             case KeyEvent.KEYCODE_CHANNEL_DOWN -> Action.ZAP_PREV;
+            case KeyEvent.KEYCODE_MEDIA_NEXT -> shortcuts ? Action.ZAP_NEXT : Action.PASS;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS -> shortcuts ? Action.ZAP_PREV : Action.PASS;
             case KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
-                    visible ? Action.PASS : Action.SHOW;
+                    visible ? Action.PASS : shortcuts ? Action.TOGGLE : Action.SHOW;
             case KeyEvent.KEYCODE_DPAD_UP -> visible ? Action.PASS : Action.ZAP_NEXT;
             case KeyEvent.KEYCODE_DPAD_DOWN -> visible ? Action.PASS : Action.ZAP_PREV;
             case KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> visible ? Action.PASS : Action.IGNORE;
             case KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> Action.SHOW;   // no window: raise the transport and its honest wording
+            default -> Action.PASS;
+        };
+    }
+
+    /** Holding Down/Up zaps next/previous channel (#199); held OK raises the transport. Pure. */
+    static Action holdAction(int key, boolean visible, boolean shortcuts) {
+        if (!shortcuts) return Action.PASS;
+        return switch (key) {
+            case KeyEvent.KEYCODE_DPAD_DOWN -> Action.ZAP_NEXT;
+            case KeyEvent.KEYCODE_DPAD_UP -> Action.ZAP_PREV;
+            case KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                    visible ? Action.PASS : Action.SHOW;
             default -> Action.PASS;
         };
     }

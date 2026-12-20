@@ -213,7 +213,7 @@ public class Iptv64Test {
             File alt = new File("Fanous-TV/app/" + rel);
             if (alt.exists()) gradle = new String(Files.readAllBytes(alt.toPath()), StandardCharsets.UTF_8);
         }
-        assertTrue(gradle != null && gradle.contains("versionCode 154"));
-        assertTrue(gradle.contains("versionName '1.3-iptv.144'"));
+        assertTrue(gradle != null && gradle.contains("versionCode 155"));
+        assertTrue(gradle.contains("versionName '1.3-iptv.145'"));
     }
 }

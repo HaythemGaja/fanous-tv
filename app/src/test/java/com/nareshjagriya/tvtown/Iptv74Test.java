@@ -247,7 +247,7 @@ public class Iptv74Test {
             File f = new File(root, "build.gradle");
             if (f.exists()) { gradle = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); break; }
         }
-        assertTrue(gradle != null && gradle.contains("versionCode 154"));
-        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.144'"));
+        assertTrue(gradle != null && gradle.contains("versionCode 155"));
+        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.145'"));
     }
 }

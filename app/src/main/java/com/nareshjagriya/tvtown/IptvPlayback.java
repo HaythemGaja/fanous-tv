@@ -223,6 +223,55 @@ public final class IptvPlayback extends GuardActivity {
     private final Handler handler = new Handler(android.os.Looper.getMainLooper());
     private boolean completed, restart, recorded, playWhenReady = true;
     private int consumedKey = KeyEvent.KEYCODE_UNKNOWN;
+    // #199 remote shortcuts: a deferrable press (OK/Up/Down) whose tap waits for
+    // release so a 600ms hold can take it instead; one action per hold, repeats
+    // never machine-gun. Dialogs are separate windows and never reach here.
+    private int holdKey = KeyEvent.KEYCODE_UNKNOWN;
+    private long holdDownTime;
+    private boolean holdFired;
+    private Runnable holdRunnable, pendingTap;
+
+    private void beginHold(int code, long downTime, Runnable tap, Runnable hold) {
+        cancelHold();
+        holdKey = code;
+        holdDownTime = downTime;
+        holdFired = false;
+        pendingTap = tap;
+        holdRunnable = () -> {
+            if (holdKey == code && RemoteShortcuts.holdDue(holdDownTime,
+                    android.os.SystemClock.uptimeMillis(), holdFired)) {
+                holdFired = true;
+                pendingTap = null;
+                hold.run();
+            }
+        };
+        handler.postDelayed(holdRunnable, RemoteShortcuts.HOLD_MS);
+    }
+
+    private void cancelHold() {
+        if (holdRunnable != null) handler.removeCallbacks(holdRunnable);
+        holdRunnable = null;
+        pendingTap = null;
+        holdKey = KeyEvent.KEYCODE_UNKNOWN;
+        holdFired = false;
+    }
+
+    /** Release of a tracked press: the tap fires only if the hold never did. */
+    private boolean releaseHold(int code) {
+        if (holdKey != code) return false;
+        Runnable tap = holdFired ? null : pendingTap;
+        cancelHold();
+        if (tap != null) tap.run();
+        return true;
+    }
+
+    /** A repeat of a tracked press: fire the hold at the threshold even if the timer lagged. */
+    private boolean holdRepeat(KeyEvent event) {
+        if (holdKey != event.getKeyCode() || event.getRepeatCount() == 0) return false;
+        if (!holdFired && RemoteShortcuts.holdDue(holdDownTime, event.getEventTime(), false)
+                && holdRunnable != null) holdRunnable.run();
+        return holdFired;
+    }
     private long resumePosition = -1;
     private final Runnable tick = new Runnable() {
         public void run() { checkpoint(); handler.postDelayed(this,15000); }
@@ -1489,6 +1538,19 @@ public final class IptvPlayback extends GuardActivity {
         return null;
     }
 
+    /** The episode before the playing one (across a season boundary), or null at the start. */
+    private IptvProgress prevEpisode() {
+        if (episodeCache == null || launchedItem == null) return null;
+        IptvProgress before = null;
+        for (List<IptvProgress> season : episodeCache.values()) {
+            for (IptvProgress ep : season) {
+                if (ep.id == launchedItem.id) return before;
+                if (!Access.hidden(this, Access.title(ep.scope, "episode", ep.id))) before = ep;
+            }
+        }
+        return null;
+    }
+
     /** Next Episode shows only while there is a next episode; at the last one it is hidden. */
     private void updateNextEpisodeButton() {
         if (vod != null && launchedItem != null) vod.item(launchedItem,nextEpisode()!=null);
@@ -1521,16 +1583,40 @@ public final class IptvPlayback extends GuardActivity {
     }
 
     private void playNextEpisode() {
-        if (item == null || item.seriesId <= 0) return;
+        if (item == null || item.seriesId <= 0) {
+            Toast.makeText(this, L10n.t("No next episode"), Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (episodeCache == null) {
             loadEpisodeMap(() -> {
                 IptvProgress next = nextEpisode();
                 if (next != null) playEpisodeInPlace(next);
+                else Toast.makeText(this, L10n.t("No next episode"), Toast.LENGTH_SHORT).show();
             });
             return;
         }
         IptvProgress next = nextEpisode();
         if (next != null) playEpisodeInPlace(next);
+        else Toast.makeText(this, L10n.t("No next episode"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** #199: the previous episode, mirroring Next; honest toast at the start / on a movie. */
+    private void playPrevEpisode() {
+        if (item == null || item.seriesId <= 0) {
+            Toast.makeText(this, L10n.t("No previous episode"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (episodeCache == null) {
+            loadEpisodeMap(() -> {
+                IptvProgress prev = prevEpisode();
+                if (prev != null) playEpisodeInPlace(prev);
+                else Toast.makeText(this, L10n.t("No previous episode"), Toast.LENGTH_SHORT).show();
+            });
+            return;
+        }
+        IptvProgress prev = prevEpisode();
+        if (prev != null) playEpisodeInPlace(prev);
+        else Toast.makeText(this, L10n.t("No previous episode"), Toast.LENGTH_SHORT).show();
     }
 
     /** The Episodes overlay: seasons first when there are several, then the episode list. */
@@ -2797,6 +2883,7 @@ public final class IptvPlayback extends GuardActivity {
         zapLoading = false;
         allChannelList = null;
         zapGroup = null;
+        cancelHold();   // #199: no tap/hold lands after the player leaves
         episodeListOpened = false;
         episodeAction = null;
         if (vod != null) { vod.bind(null); showTransportOnStart = true; }
@@ -2827,8 +2914,35 @@ public final class IptvPlayback extends GuardActivity {
      * mini-player, and Left/Right scrub inside the buffered window when there is one (#89).
      * True when the key was consumed here.
      */
+    private boolean runLiveAction(LiveRemote.Action action, int code, int repeats) {
+        switch (action) {
+            case DISMISS -> { liveUi.hide(); liveFocusPicture(); }
+            case MINIMIZE -> liveMinimize();
+            case TOGGLE -> setLivePaused(!livePaused());
+            case PLAY -> setLivePaused(false);
+            case PAUSE -> setLivePaused(true);
+            case ZAP_NEXT -> zapStep(1);
+            case ZAP_PREV -> zapStep(-1);
+            case BACKWARD -> { scrubBy(-VodRemote.step(repeats)); showTitleCard(); }
+            case FORWARD -> { scrubBy(VodRemote.step(repeats)); showTitleCard(); }
+            case SHOW -> liveChrome(true);
+            case IGNORE -> { }
+            case DIGIT -> typeDigit(LiveRemote.digit(code));
+            case CONFIRM_NUMBER -> confirmNumber();
+            case CANCEL_NUMBER -> cancelNumber();
+            case RECALL -> recallLast();
+            case CONSUME -> { return true; }
+            case PASS -> { return false; }
+        }
+        return true;
+    }
+
     private boolean liveKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_UP && releaseHold(code)) {
+            consumedKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_UP && consumedKey == code) {
             consumedKey = KeyEvent.KEYCODE_UNKNOWN;
             return true;
@@ -2837,7 +2951,31 @@ public final class IptvPlayback extends GuardActivity {
         boolean visible = liveUi.getVisibility() == View.VISIBLE;
         boolean loadingUp = loading != null && loading.getVisibility() == View.VISIBLE;
         if (visible) liveUi.interact();
-        LiveRemote.Action action = LiveRemote.action(code, event.getRepeatCount(), visible, consumedKey, numberEntry.entering(), canScrub());
+        boolean shortcuts = RemoteShortcuts.enabled(this);
+        // #199: tap OK/Up/Down waits for release; a 600ms hold takes the press.
+        // Never while a channel number is being typed or the loading card is up.
+        if (shortcuts && RemoteShortcuts.deferrable(code) && !numberEntry.entering()
+                && !(loadingUp && !visible)) {
+            if (event.getRepeatCount() > 0 && holdKey == code) {
+                if (holdRepeat(event) || !visible) { consumedKey = code; return true; }
+                // controls up, hold not due yet: repeats keep walking focus below
+            } else if (event.getRepeatCount() == 0) {
+                LiveRemote.Action hold = LiveRemote.holdAction(code, visible, true);
+                if (hold != LiveRemote.Action.PASS) {
+                    if (visible) {
+                        beginHold(code, event.getDownTime(), null, () -> runLiveAction(hold, code, 0));
+                    } else {
+                        LiveRemote.Action tap = LiveRemote.action(code, 0, false, consumedKey,
+                                false, canScrub(), true);
+                        beginHold(code, event.getDownTime(), () -> runLiveAction(tap, code, 0),
+                                () -> runLiveAction(hold, code, 0));
+                        consumedKey = code;
+                        return true;
+                    }
+                }
+            }
+        }
+        LiveRemote.Action action = LiveRemote.action(code, event.getRepeatCount(), visible, consumedKey, numberEntry.entering(), canScrub(), shortcuts);
         // While the loading card is up there is nothing to control yet: the transport stays down
         // (zapping, Menu and Back still work), and OK / arrows / play keys are left alone.
         if (loadingUp && !visible && (action == LiveRemote.Action.SHOW || action == LiveRemote.Action.TOGGLE
@@ -2853,26 +2991,31 @@ public final class IptvPlayback extends GuardActivity {
             consumedKey = code;
             return true;
         }
+        if (!runLiveAction(action, code, event.getRepeatCount())) return false;
+        consumedKey = code;
+        return true;
+    }
+
+    private boolean runVodAction(VodRemote.Action action, int repeats) {
         switch (action) {
-            case DISMISS -> { liveUi.hide(); liveFocusPicture(); }
-            case MINIMIZE -> liveMinimize();
-            case TOGGLE -> setLivePaused(!livePaused());
-            case PLAY -> setLivePaused(false);
-            case PAUSE -> setLivePaused(true);
-            case ZAP_NEXT -> zapStep(1);
-            case ZAP_PREV -> zapStep(-1);
-            case BACKWARD -> { scrubBy(-VodRemote.step(event.getRepeatCount())); showTitleCard(); }   // a bare-picture scrub shows only the title card (#36)
-            case FORWARD -> { scrubBy(VodRemote.step(event.getRepeatCount())); showTitleCard(); }
-            case SHOW -> liveChrome(true);
-            case IGNORE -> { }   // Left / Right on the bare picture with no window to scrub: nothing, and no overlay (#36)
-            case DIGIT -> typeDigit(LiveRemote.digit(code));
-            case CONFIRM_NUMBER -> confirmNumber();
-            case CANCEL_NUMBER -> cancelNumber();
-            case RECALL -> recallLast();
+            case DISMISS -> { vod.hide(); screen.requestFocus(); }
+            case TOGGLE -> vod.toggle();
+            case PLAY -> {
+                if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0);
+                player.play();
+                vod.show();
+            }
+            case PAUSE -> { player.pause(); vod.show(); }
+            case BACKWARD -> { vod.seekBy(-VodRemote.step(repeats)); showTitleCard(); }
+            case FORWARD -> { vod.seekBy(VodRemote.step(repeats)); showTitleCard(); }
+            case SHOW -> vod.show();
+            case IGNORE -> { }
+            case OPTIONS -> { vod.show(); vodSettings(); }
+            case NEXT_EPISODE -> playNextEpisode();
+            case PREV_EPISODE -> playPrevEpisode();
             case CONSUME -> { return true; }
             case PASS -> { return false; }
         }
-        consumedKey = code;
         return true;
     }
 
@@ -2886,6 +3029,10 @@ public final class IptvPlayback extends GuardActivity {
             return super.dispatchKeyEvent(event);
         }
         int code = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_UP && releaseHold(code)) {
+            consumedKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_UP && consumedKey == code) {
             consumedKey = KeyEvent.KEYCODE_UNKNOWN;
             if (code == saverSwallowKey) saverSwallowKey = KeyEvent.KEYCODE_UNKNOWN;   // #105: the exit key's repeats end with its release
@@ -2910,23 +3057,29 @@ public final class IptvPlayback extends GuardActivity {
             if (event.getRepeatCount() > 0 && code == saverSwallowKey) { consumedKey = code; return true; }
             saver.onInteraction(android.os.SystemClock.uptimeMillis());   // #105: any key restarts the 30 s clock
             if (visible) vod.interact();
-            switch (VodRemote.action(code, event.getRepeatCount(), visible, consumedKey)) {
-                case DISMISS -> { vod.hide(); screen.requestFocus(); }
-                case TOGGLE -> vod.toggle();
-                case PLAY -> {
-                    if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0);
-                    player.play();
-                    vod.show();
+            boolean shortcuts = RemoteShortcuts.enabled(this);
+            // #199: tap OK/Up/Down waits for release; a 600ms hold takes the press.
+            if (shortcuts && RemoteShortcuts.deferrable(code)) {
+                if (event.getRepeatCount() > 0 && holdKey == code) {
+                    if (holdRepeat(event) || !visible) { consumedKey = code; return true; }
+                } else if (event.getRepeatCount() == 0) {
+                    VodRemote.Action hold = VodRemote.holdAction(code, visible, true);
+                    if (hold != VodRemote.Action.PASS) {
+                        if (visible) {
+                            beginHold(code, event.getDownTime(), null, () -> runVodAction(hold, 0));
+                        } else {
+                            VodRemote.Action tap = VodRemote.action(code, 0, false, consumedKey, true);
+                            beginHold(code, event.getDownTime(), () -> runVodAction(tap, 0),
+                                    () -> runVodAction(hold, 0));
+                            consumedKey = code;
+                            return true;
+                        }
+                    }
                 }
-                case PAUSE -> { player.pause(); vod.show(); }
-                case BACKWARD -> { vod.seekBy(-VodRemote.step(event.getRepeatCount())); showTitleCard(); }   // a seek shows only the title card (#36)
-                case FORWARD -> { vod.seekBy(VodRemote.step(event.getRepeatCount())); showTitleCard(); }
-                case SHOW -> vod.show();
-                case IGNORE -> { }   // Up / Down on the bare picture: no overlay (#36)
-                case OPTIONS -> { vod.show(); vodSettings(); }
-                case CONSUME -> { return true; }
-                case PASS -> { return super.dispatchKeyEvent(event); }
             }
+            if (!runVodAction(VodRemote.action(code, event.getRepeatCount(), visible, consumedKey, shortcuts),
+                    event.getRepeatCount()))
+                return super.dispatchKeyEvent(event);
             consumedKey = code;
             return true;
         }
