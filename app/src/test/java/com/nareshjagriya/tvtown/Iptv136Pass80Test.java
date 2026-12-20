@@ -320,8 +320,8 @@ public class Iptv136Pass80Test {
             if (f.exists()) { found = f; break; }
         }
         assertTrue(found != null && new String(Files.readAllBytes(found.toPath()), StandardCharsets.UTF_8)
-                .contains("versionName '1.3-iptv.145'"));
+                .contains("versionName '1.3-iptv.146'"));
         assertTrue(found != null && new String(Files.readAllBytes(found.toPath()), StandardCharsets.UTF_8)
-                .contains("versionCode 155"));
+                .contains("versionCode 156"));
     }
 }

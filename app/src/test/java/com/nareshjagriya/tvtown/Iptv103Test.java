@@ -81,7 +81,7 @@ public class Iptv103Test {
 
     @Test public void versionIsIptv140() throws Exception {
         String gradle = readGradle();
-        assertTrue(gradle != null && gradle.contains("versionCode 155"));
-        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.145'"));
+        assertTrue(gradle != null && gradle.contains("versionCode 156"));
+        assertTrue(gradle != null && gradle.contains("versionName '1.3-iptv.146'"));
     }
 }

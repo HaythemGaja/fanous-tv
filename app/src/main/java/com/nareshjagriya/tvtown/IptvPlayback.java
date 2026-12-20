@@ -3020,6 +3020,7 @@ public final class IptvPlayback extends GuardActivity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (VolumeKeys.isVolumeKey(event.getKeyCode())) return super.dispatchKeyEvent(event);   // #200: never swallowed (saver included)
         if (liveUi != null && (vlc != null || player != null)) {
             if (liveKeyEvent(event)) return true;
             return super.dispatchKeyEvent(event);

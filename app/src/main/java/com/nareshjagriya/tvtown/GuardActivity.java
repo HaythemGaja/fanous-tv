@@ -106,7 +106,7 @@ public abstract class GuardActivity extends Activity {
         return launcherScreen && !coverShown;
     }
 
-    @Override protected void onStart() { super.onStart(); Access.started(); }
+    @Override protected void onStart() { super.onStart(); setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC); Access.started(); }
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     @Override protected void onResume() {
         super.onResume();
@@ -117,6 +117,19 @@ public abstract class GuardActivity extends Activity {
     @Override protected void onPause() { resumed=false; super.onPause(); }
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     @Override public boolean dispatchKeyEvent(KeyEvent event){
+        // #200: remote volume always moves the media volume, with the system
+        // volume UI, on every screen — never swallowed by a surface below.
+        if (VolumeKeys.isVolumeKey(event.getKeyCode())) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                android.media.AudioManager audio =
+                        (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (audio != null) audio.adjustStreamVolume(
+                        android.media.AudioManager.STREAM_MUSIC,
+                        VolumeKeys.direction(event.getKeyCode()),
+                        android.media.AudioManager.FLAG_SHOW_UI);
+            }
+            return true;
+        }
         if(!(this instanceof DiscoverActivity) && BrowsePlayer.active() && event.getKeyCode()==KeyEvent.KEYCODE_MENU){
             if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)BrowsePlayer.menu(this);
             return true;

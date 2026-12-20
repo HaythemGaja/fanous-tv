@@ -83,7 +83,13 @@ final class LiveSession {
         }
         DefaultLoadControl buffers = load.build();
         ExoPlayer player = new ExoPlayer.Builder(c.getApplicationContext()).setLoadControl(buffers)
-                .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();
+                .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000)
+                .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
+                        .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                        .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(), true)
+                .build();
+        player.setVolume(VolumeKeys.capExo(1f));   // #200: unity, no boost
         opened(player);
         return player;
     }

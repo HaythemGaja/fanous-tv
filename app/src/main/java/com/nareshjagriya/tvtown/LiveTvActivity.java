@@ -2118,10 +2118,12 @@ public class LiveTvActivity extends GuardActivity {
                     case PLAY -> setMaxPaused(false);
                     case PAUSE -> setMaxPaused(true);
                     case HOLD -> { }
+                    case PASS -> { return super.onKeyDown(code, ev); }   // #200 volume keys
                 }
                 return true;
             }
             if (movingCat) {
+                if (VolumeKeys.isVolumeKey(code)) return super.onKeyDown(code, ev);   // #200
                 if (code == KeyEvent.KEYCODE_BACK) return super.onKeyDown(code, ev);   // Back cancels, via the activity
                 if (ev.getRepeatCount() == 0) {
                     if (ok) commitCatMove();
@@ -2131,6 +2133,7 @@ public class LiveTvActivity extends GuardActivity {
                 return true;
             }
             if (moving) {
+                if (VolumeKeys.isVolumeKey(code)) return super.onKeyDown(code, ev);   // #200
                 if (code == KeyEvent.KEYCODE_BACK) return super.onKeyDown(code, ev);   // Back cancels, via the activity
                 if (ev.getRepeatCount() == 0) {
                     if (ok) commitMove();

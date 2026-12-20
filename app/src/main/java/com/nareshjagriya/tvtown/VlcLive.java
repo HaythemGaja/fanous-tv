@@ -87,7 +87,7 @@ final class VlcLive {
         void muteForWarmup() {
             try {
                 int volume = mp.getVolume();
-                if (volume >= 0) originalVolume = volume;
+                if (volume >= 0) originalVolume = VolumeKeys.capVlc(volume);   // #200
                 mp.setVolume(0);
                 mutedForWarmup = true;
             } catch (RuntimeException ignored) { }
@@ -95,7 +95,7 @@ final class VlcLive {
         void restoreVolume() {
             if (!mutedForWarmup) return;
             mutedForWarmup = false;
-            try { mp.setVolume(originalVolume); } catch (RuntimeException ignored) { }
+            try { mp.setVolume(VolumeKeys.capVlc(originalVolume)); } catch (RuntimeException ignored) { }
         }
         boolean hasOutput() {
             if (videoOutput) return true;

@@ -15,7 +15,7 @@ import android.view.KeyEvent;
  * the key rules are unit-testable.
  */
 final class MaxPreview {
-    enum Action { SHOW, HIDE, REFOCUS, SHRINK, TOGGLE_PAUSE, PLAY, PAUSE, BACKWARD, FORWARD, HOLD }
+    enum Action { SHOW, HIDE, REFOCUS, SHRINK, TOGGLE_PAUSE, PLAY, PAUSE, BACKWARD, FORWARD, HOLD, PASS }
 
     private MaxPreview() { }
 
@@ -42,6 +42,7 @@ final class MaxPreview {
         if (canScrub && key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) return Action.FORWARD;
         if (canScrub && !overlayVisible && key == KeyEvent.KEYCODE_DPAD_LEFT) return Action.BACKWARD;
         if (canScrub && !overlayVisible && key == KeyEvent.KEYCODE_DPAD_RIGHT) return Action.FORWARD;
+        if (VolumeKeys.isVolumeKey(key)) return Action.PASS;   // #200: volume is the system's, never held
         if (repeats > 0) return Action.HOLD;
         return switch (key) {
             case KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
